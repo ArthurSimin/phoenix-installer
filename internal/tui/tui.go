@@ -9,6 +9,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/ArthurSimin/phoenix-installer/internal/model"
 	"github.com/ArthurSimin/phoenix-installer/internal/run"
 	"github.com/ArthurSimin/phoenix-installer/internal/source"
 	"github.com/ArthurSimin/phoenix-installer/internal/state"
@@ -24,19 +25,41 @@ const (
 	Launch
 	Repair
 	Uninstall
+	ToggleOpenGL
 	Help
 	Quit
 )
 
-var choices = []string{
-	"Install Phoenix + Sunbird (recommended)",
-	"Install / Update Phoenix only",
-	"Install / Update Sunbird only",
-	"Launch Phoenix through Sunbird",
-	"Repair",
-	"Uninstall",
-	"View Help",
-	"Quit",
+func menuChoices(os model.OS) []Choice {
+	items := []Choice{InstallAll, InstallPhoenix, InstallSunbird, Launch, Repair, Uninstall}
+	if os == model.Linux {
+		items = append(items, ToggleOpenGL)
+	}
+	return append(items, Help, Quit)
+}
+
+func choiceLabel(c Choice) string {
+	switch c {
+	case InstallAll:
+		return "Install Phoenix + Sunbird (recommended)"
+	case InstallPhoenix:
+		return "Install / Update Phoenix only"
+	case InstallSunbird:
+		return "Install / Update Sunbird only"
+	case Launch:
+		return "Launch Phoenix through Sunbird"
+	case Repair:
+		return "Repair"
+	case Uninstall:
+		return "Uninstall"
+	case ToggleOpenGL:
+		return "Use OpenGL renderer (Linux, no Vulkan)"
+	case Help:
+		return "View Help"
+	case Quit:
+		return "Quit"
+	}
+	return ""
 }
 
 const warning = "If you're not a Discord employee you WILL need Sunbird to make it launch and work correctly."
@@ -59,13 +82,14 @@ const (
 
 // Model is the Bubble Tea state.
 type Model struct {
-	opts    Options
-	cursor  int
-	choice  Choice
-	screen  screen
-	message string
-	err     error
-	status  string
+	opts     Options
+	cursor   int
+	choice   Choice
+	screen   screen
+	message  string
+	err      error
+	status   string
+	renderer string
 }
 
 type doneMsg struct {
@@ -84,18 +108,32 @@ var (
 // NewModel builds the first screen.
 func NewModel(opts Options) Model {
 	status := "Phoenix: not installed"
+	renderer := ""
 	if s, err := state.Load(); err == nil {
+		renderer = s.Renderer
 		if s.PhoenixVersion != "" {
 			status = "Phoenix " + s.PhoenixVersion
 			if s.SunbirdPath != "" {
 				status += "  •  Sunbird ready"
+			}
+			if s.Renderer == "opengl" {
+				status += "  •  OpenGL"
 			}
 		}
 	}
 	if opts.Run.Resolver == nil {
 		opts.Run.Resolver = source.New()
 	}
-	return Model{opts: opts, status: status}
+	return Model{opts: opts, status: status, renderer: renderer}
+}
+
+func (m Model) menu() []Choice { return menuChoices(m.opts.Run.Platform.OS) }
+
+func (m Model) menuLabel(c Choice) string {
+	if c == ToggleOpenGL && m.renderer == "opengl" {
+		return "Use default renderer (Linux)"
+	}
+	return choiceLabel(c)
 }
 
 // Run starts the interactive program.
@@ -112,6 +150,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case doneMsg:
 		m.screen = screenDone
+		if s, err := state.Load(); err == nil {
+			m.renderer = s.Renderer
+		}
 		if msg.err != nil {
 			m.screen = screenError
 			m.err = msg.err
@@ -126,6 +167,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyMsg:
 		switch m.screen {
 		case screenMenu:
+			menu := m.menu()
+			if m.cursor >= len(menu) {
+				m.cursor = len(menu) - 1
+			}
 			switch msg.String() {
 			case "ctrl+c", "q":
 				return m, tea.Quit
@@ -134,11 +179,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.cursor--
 				}
 			case "down", "j":
-				if m.cursor < len(choices)-1 {
+				if m.cursor < len(menu)-1 {
 					m.cursor++
 				}
 			case "enter":
-				m.choice = Choice(m.cursor)
+				m.choice = menu[m.cursor]
 				if m.choice == Quit {
 					return m, tea.Quit
 				}
@@ -196,6 +241,10 @@ func (m Model) action() tea.Cmd {
 			return doneMsg{err: run.Launch(ctx, opts)}
 		case Uninstall:
 			return doneMsg{err: run.Uninstall(ctx, opts, true, true)}
+		case ToggleOpenGL:
+			s, _ := state.Load()
+			res, err := run.SetOpenGL(ctx, opts, s.Renderer != "opengl")
+			return doneMsg{result: res, err: err}
 		}
 		return doneMsg{}
 	}
@@ -230,11 +279,12 @@ func (m Model) View() string {
 	default:
 		b.WriteString(faint.Render("Use arrow keys to navigate, Enter to confirm") + "\n")
 		b.WriteString(cyan.Render("?") + " " + bold.Render("What would you like to do?") + "\n")
-		for i, choice := range choices {
+		for i, choice := range m.menu() {
+			label := m.menuLabel(choice)
 			if i == m.cursor {
-				b.WriteString("  " + cyan.Render("▸") + " " + bold.Render(choice) + "\n")
+				b.WriteString("  " + cyan.Render("▸") + " " + bold.Render(label) + "\n")
 			} else {
-				b.WriteString("    " + choice + "\n")
+				b.WriteString("    " + label + "\n")
 			}
 		}
 	}
