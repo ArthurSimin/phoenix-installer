@@ -63,9 +63,26 @@ function Get-File([string]$Url, [string]$Out) {
 }
 
 try {
-    Write-Host "Downloading $asset..."
-    Get-File "$base/$asset" (Join-Path $tmp $asset)
-    Get-File "$base/checksums.txt" (Join-Path $tmp 'checksums.txt')
+    # If the release host is blocked (common on some networks), the same
+    # binaries and checksums are committed under bin/ and served by raw.
+    $rawBase = 'https://raw.githubusercontent.com/ArthurSimin/phoenix-installer/main/bin'
+    $downloaded = $false
+    foreach ($src in @($base, $rawBase)) {
+        try {
+            Write-Host "Downloading $asset..."
+            Get-File "$src/$asset" (Join-Path $tmp $asset)
+            Get-File "$src/checksums.txt" (Join-Path $tmp 'checksums.txt')
+            $downloaded = $true
+            break
+        } catch {
+            Write-Warning "Download from $src failed: $($_.Exception.Message)"
+            Remove-Item (Join-Path $tmp $asset) -ErrorAction SilentlyContinue
+            Remove-Item (Join-Path $tmp 'checksums.txt') -ErrorAction SilentlyContinue
+        }
+    }
+    if (-not $downloaded) {
+        throw "Could not download $asset. Open $base/$asset in a browser and run it manually."
+    }
 
     $line = Select-String -Path (Join-Path $tmp 'checksums.txt') -Pattern "  $([regex]::Escape($asset))$"
     if (-not $line) {

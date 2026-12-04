@@ -26,7 +26,7 @@ curl -fsSL https://raw.githubusercontent.com/ArthurSimin/phoenix-installer/main/
 irm https://raw.githubusercontent.com/ArthurSimin/phoenix-installer/main/install.ps1 | iex
 ```
 
-Each command downloads the right binary, checks its SHA-256, installs it under your user account, and opens the same arrow-key menu as [Equilotl](https://github.com/Equicord/Equilotl). No admin rights.
+Each command downloads the right binary, checks its SHA-256, installs it under your user account, and opens the same arrow-key menu as [Equilotl](https://github.com/Equicord/Equilotl). No admin rights. If GitHub's release host is unreachable, the scripts fall back to the same binaries committed under `bin/`.
 
 ## Menu
 

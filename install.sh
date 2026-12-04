@@ -40,9 +40,20 @@ fetch() {
    fi
 }
 
-echo "Downloading $asset..."
-fetch "$base/$asset" "$tmp/$asset"
-fetch "$base/checksums.txt" "$tmp/checksums.txt"
+raw="${PHOENIX_INSTALLER_RAW:-https://raw.githubusercontent.com/ArthurSimin/phoenix-installer/main/bin}"
+fetched=
+for src in "$base" "$raw"; do
+   echo "Downloading $asset..."
+   if fetch "$src/$asset" "$tmp/$asset" && fetch "$src/checksums.txt" "$tmp/checksums.txt"; then
+      fetched=1
+      break
+   fi
+   rm -f "$tmp/$asset" "$tmp/checksums.txt"
+done
+if [ -z "$fetched" ]; then
+   echo "phoenix-installer: could not download $asset from $base or $raw" >&2
+   exit 1
+fi
 
 expected=$(sed -n "s/^\([a-f0-9]\{64\}\)  $asset$/\1/p" "$tmp/checksums.txt")
 if [ -z "$expected" ]; then
