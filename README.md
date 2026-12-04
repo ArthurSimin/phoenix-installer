@@ -103,6 +103,8 @@ curl -fsSL https://raw.githubusercontent.com/ArthurSimin/phoenix-installer/main/
 
 The menu and the desktop app show the same toggle on Linux. It writes a launcher at `~/.local/bin/discord-phoenix-opengl` and points Sunbird at it; turning it off removes the launcher and points Sunbird back at the real Phoenix file. It is reversible.
 
+If `--set-opengl` cannot find an existing Phoenix (for example the installer's state file was removed), it looks at Sunbird's launcher, `~/AppImages/*.appimage`, and the portable install folder. Pass `--appimage /path/to/phoenix.appimage` to name it explicitly.
+
 While the mode is on, GPU video encode/decode can fall back to software. The OpenGL backend still needs a working driver (OpenGL 3.1+ or GLES 3.0). Windows and macOS use D3D and Metal, so the option is Linux-only.
 
 ## Archive

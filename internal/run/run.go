@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/ArthurSimin/phoenix-installer/internal/install"
@@ -110,11 +111,13 @@ func InstallPhoenix(ctx context.Context, opts Options) (Result, error) {
 	s.PhoenixPath = installed.PhoenixPath
 	s.PhoenixVersion = installed.PhoenixVersion
 	s.Source = build.Origin
-	if opengl.Applies() && opts.OpenGL {
+	if opengl.Applies() && (opts.OpenGL || s.Renderer == "opengl") {
 		if err := opengl.Enable(installed.PhoenixPath); err != nil {
 			return Result{}, err
 		}
-		s.Renderer = "opengl"
+		if opts.OpenGL {
+			s.Renderer = "opengl"
+		}
 	}
 	if err := state.Save(s); err != nil {
 		return Result{}, err
@@ -210,11 +213,13 @@ func installSunbird(ctx context.Context, opts Options, res Result) (Result, erro
 		res.PhoenixPath = s.PhoenixPath
 		res.PhoenixVersion = s.PhoenixVersion
 	}
-	if res.PhoenixPath == "" {
-		return res, errors.New("Phoenix is not installed yet; install it first")
+	if !fileExists(res.PhoenixPath) {
+		if p := discoverPhoenix(opts); p != "" {
+			res.PhoenixPath = p
+		}
 	}
-	if _, err := os.Stat(res.PhoenixPath); err != nil {
-		return res, fmt.Errorf("Phoenix is missing at %s", res.PhoenixPath)
+	if !fileExists(res.PhoenixPath) {
+		return res, errors.New("could not find the installed Phoenix; install it first or pass --appimage <path>")
 	}
 
 	if opengl.Applies() && opts.OpenGL {
@@ -245,6 +250,46 @@ func installSunbird(ctx context.Context, opts Options, res Result) (Result, erro
 	return res, nil
 }
 
+// discoverPhoenix finds an installed Phoenix when state has no usable path.
+// Sunbird's launcher is authoritative; then the usual install locations.
+func discoverPhoenix(opts Options) string {
+	var candidates []string
+	if opts.AppImagePath != "" {
+		candidates = append(candidates, opts.AppImagePath)
+	}
+	if p, ok := sunbird.ConfiguredPhoenix(); ok {
+		candidates = append(candidates, p)
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		candidates = append(candidates,
+			filepath.Join(home, "AppImages", "discord_phoenix.appimage"),
+			filepath.Join(home, ".local", "bin", "discord-phoenix"),
+		)
+		if m, _ := filepath.Glob(filepath.Join(home, "AppImages", "*.appimage")); len(m) > 0 {
+			sort.Strings(m)
+			candidates = append(candidates, m...)
+		}
+		if m, _ := filepath.Glob(filepath.Join(home, ".local", "share", "discord-phoenix", "*", "bin", "discord-phoenix")); len(m) > 0 {
+			sort.Strings(m)
+			candidates = append(candidates, m...)
+		}
+	}
+	for _, p := range candidates {
+		if fileExists(p) {
+			return p
+		}
+	}
+	return ""
+}
+
+func fileExists(path string) bool {
+	if path == "" {
+		return false
+	}
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
+}
+
 // launchPathFor returns what to hand Sunbird for the saved install: the
 // OpenGL wrapper when the mode is on, otherwise the real artifact.
 func launchPathFor(s state.State) string {
@@ -265,8 +310,13 @@ func SetOpenGL(ctx context.Context, opts Options, on bool) (Result, error) {
 	if !opengl.Applies() {
 		return Result{}, errors.New("OpenGL mode is Linux-only")
 	}
-	if s.PhoenixPath == "" {
-		return Result{}, errors.New("Phoenix is not installed yet; install it first")
+	if !fileExists(s.PhoenixPath) {
+		if p := discoverPhoenix(opts); p != "" {
+			s.PhoenixPath = p
+		}
+	}
+	if !fileExists(s.PhoenixPath) {
+		return Result{}, errors.New("could not find the installed Phoenix; pass --appimage <path> to the AppImage")
 	}
 
 	res := Result{PhoenixPath: s.PhoenixPath, PhoenixVersion: s.PhoenixVersion}

@@ -111,8 +111,11 @@ func NewModel(opts Options) Model {
 	renderer := ""
 	if s, err := state.Load(); err == nil {
 		renderer = s.Renderer
-		if s.PhoenixVersion != "" {
-			status = "Phoenix " + s.PhoenixVersion
+		if s.PhoenixPath != "" {
+			status = "Phoenix: installed"
+			if s.PhoenixVersion != "" {
+				status = "Phoenix " + s.PhoenixVersion
+			}
 			if s.SunbirdPath != "" {
 				status += "  •  Sunbird ready"
 			}

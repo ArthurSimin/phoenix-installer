@@ -915,6 +915,9 @@ func supportedLabel(supported string) string {
 
 func statusLabel(s state.State, supported string) string {
 	if s.PhoenixVersion == "" {
+		if s.PhoenixPath != "" {
+			return "installed"
+		}
 		return "not installed"
 	}
 	if supported == "" {

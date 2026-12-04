@@ -30,6 +30,15 @@ func TestStatusLabel(t *testing.T) {
 	}
 }
 
+func TestStatusLabelWithoutVersion(t *testing.T) {
+	if got := statusLabel(state.State{PhoenixPath: "/x/phoenix.appimage"}, "0.1.0.2498"); got != "installed" {
+		t.Fatalf("statusLabel = %q, want installed", got)
+	}
+	if got := statusLabel(state.State{}, "0.1.0.2498"); got != "not installed" {
+		t.Fatalf("statusLabel = %q, want not installed", got)
+	}
+}
+
 func TestSupportedLabel(t *testing.T) {
 	if got := supportedLabel(""); got != "unknown" {
 		t.Fatalf("supportedLabel(\"\") = %q", got)

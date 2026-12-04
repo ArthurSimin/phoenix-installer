@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/ArthurSimin/phoenix-installer/internal/model"
@@ -32,10 +34,63 @@ func resolverWithDeadManifest() *source.Resolver {
 	return r
 }
 
+func TestDiscoverPhoenix(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	standard := filepath.Join(home, "AppImages", "discord_phoenix.appimage")
+	if err := os.MkdirAll(filepath.Dir(standard), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(standard, []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := discoverPhoenix(Options{}); got != standard {
+		t.Fatalf("default discovery = %q, want %q", got, standard)
+	}
+
+	explicit := filepath.Join(home, "custom.AppImage")
+	if err := os.WriteFile(explicit, []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := discoverPhoenix(Options{AppImagePath: explicit}); got != explicit {
+		t.Fatalf("explicit = %q, want %q", got, explicit)
+	}
+}
+
+func TestDiscoverPhoenixFromSunbird(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	phoenix := filepath.Join(home, "elsewhere", "phoenix.appimage")
+	if err := os.MkdirAll(filepath.Dir(phoenix), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(phoenix, []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(home, ".local", "share", "sunbird")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := "discord='" + phoenix + "'\n"
+	if err := os.WriteFile(filepath.Join(dir, "sunbird"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := discoverPhoenix(Options{}); got != phoenix {
+		t.Fatalf("sunbird discovery = %q, want %q", got, phoenix)
+	}
+}
+
 func TestSetOpenGLTogglesState(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	if err := state.Save(state.State{PhoenixPath: "/x/phoenix.appimage", PhoenixVersion: "0.1.0.2498"}); err != nil {
+	real := filepath.Join(t.TempDir(), "phoenix.appimage")
+	if err := os.WriteFile(real, []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.Save(state.State{PhoenixPath: real, PhoenixVersion: "0.1.0.2498"}); err != nil {
 		t.Fatal(err)
 	}
 	opts := Options{
