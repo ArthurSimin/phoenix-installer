@@ -90,6 +90,9 @@ func main() {
 		_, err = run.InstallAll(ctx, opts)
 	case *installPhoenix:
 		_, err = run.InstallPhoenix(ctx, opts)
+		if err == nil && opts.OpenGL {
+			_, err = run.SetOpenGL(ctx, opts, true)
+		}
 	case *installSunbird:
 		_, err = run.InstallSunbird(ctx, opts)
 	case *launch:

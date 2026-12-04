@@ -75,6 +75,7 @@ type App struct {
 	insecure      bool
 	manualURL     string
 	manualSHA     string
+	openGL        bool
 
 	// Window chrome.
 	maximized bool
@@ -92,6 +93,7 @@ type App struct {
 	err           error
 	st            state.State
 	confirmRemove bool
+	gpuBusy       bool
 }
 
 // Run opens the window and blocks until it closes.
@@ -109,6 +111,7 @@ func Run(opts Options) error {
 		hover:         map[int]float32{},
 	}
 	app.reloadState()
+	app.openGL = app.st.Renderer == "opengl"
 
 	flags := giu.MasterWindowFlags(0)
 	if !app.wayland {
@@ -222,6 +225,7 @@ func (a *App) start(act action) {
 		Platform: a.platform,
 		Resolver: a.resolver,
 		Out:      &logWriter{a: a},
+		OpenGL:   a.openGL,
 	}
 	opts.Progress = func(stage string, done, total int64) {
 		a.mu.Lock()
@@ -403,11 +407,18 @@ func (a *App) build() {
 	icon := a.icon
 	logs := append([]string(nil), a.logs...)
 	confirmRemove := a.confirmRemove
+	gpuBusy := a.gpuBusy
 	if running {
 		a.progressShown += (progress - a.progressShown) * 0.15
 	}
 	progressShown := a.progressShown
 	a.mu.Unlock()
+
+	// Reflect a renderer change made elsewhere once the toggle finishes. The
+	// pending checkbox is left alone when Phoenix is not installed.
+	if !gpuBusy && !running && st.PhoenixPath != "" {
+		a.openGL = st.Renderer == "opengl"
+	}
 
 	if len(sources) > 0 && a.selected > len(sources) {
 		a.selected = 0
@@ -435,7 +446,7 @@ func (a *App) build() {
 		warning+"\nUnofficial. Not affiliated with Discord.",
 		ThemeAccentYellow, ThemeBgVisualYellow, dim(90),
 	)
-	sourceCard := a.renderSourceSection(sources, loading, loadErr, running)
+	sourceCard := a.renderSourceSection(sources, loading, loadErr, running, gpuBusy)
 	buttons := a.renderButtons(running)
 	status := a.renderStatus(running, progressShown, progressText, appErr, result)
 	logPanel := renderLogPanel(logText)
@@ -550,7 +561,7 @@ func (a *App) renderHero(icon *giu.Texture, st state.State, supported string) gi
 	})
 }
 
-func (a *App) renderSourceSection(sources []model.Build, loading bool, loadErr error, running bool) giu.Widget {
+func (a *App) renderSourceSection(sources []model.Build, loading bool, loadErr error, running, gpuBusy bool) giu.Widget {
 	rows := []giu.Widget{
 		sectionHeader(
 			"Select a Phoenix source",
@@ -595,6 +606,12 @@ func (a *App) renderSourceSection(sources []model.Build, loading bool, loadErr e
 		giu.Dummy(dim(18), 0),
 		giu.Checkbox("Allow unverified", &a.insecure),
 	)))
+
+	if a.platform.OS == model.Linux {
+		rows = append(rows, giu.Dummy(0, dim(2)), giu.Style().
+			SetDisabled(running || gpuBusy).
+			To(fontRegular(16).style().To(giu.Checkbox("Use OpenGL renderer (no Vulkan)", &a.openGL).OnChange(a.toggleOpenGL))))
+	}
 
 	return a.autoCard("source-card", ThemeBgCurrentWord, ThemeBg3, dim(18), dim(14), dim(260), rows...)
 }
@@ -798,6 +815,44 @@ func sectionHeader(title string, buttonW, buttonH float32, button giu.Widget) gi
 	})
 }
 
+func (a *App) toggleOpenGL() {
+	a.mu.Lock()
+	st := a.st
+	running := a.running
+	a.mu.Unlock()
+	if a.platform.OS != model.Linux || running {
+		return
+	}
+	// Before Phoenix is installed the checkbox is a preference for the next
+	// install.
+	if st.PhoenixPath == "" {
+		return
+	}
+
+	on := a.openGL
+	a.mu.Lock()
+	a.gpuBusy = true
+	a.err = nil
+	a.mu.Unlock()
+
+	go func() {
+		opts := run.Options{
+			Platform: a.platform,
+			Resolver: a.resolver,
+			Out:      &logWriter{a: a},
+			OpenGL:   on,
+		}
+		_, err := run.SetOpenGL(context.Background(), opts, on)
+		a.mu.Lock()
+		a.err = err
+		a.mu.Unlock()
+		a.reloadState()
+		a.mu.Lock()
+		a.gpuBusy = false
+		a.mu.Unlock()
+	}()
+}
+
 func (a *App) selectIndex(i int) {
 	a.selected = i
 	if i >= 0 && i < len(a.sources) && a.sources[i].Origin == "redeem-mirror" {
@@ -812,14 +867,18 @@ func centerText(s string, f textFont, c color.RGBA, availW float32) {
 }
 
 func centerStatus(availW float32, supported string, st state.State) {
-	parts := []struct {
+	type part struct {
 		s string
 		c color.RGBA
-	}{
+	}
+	parts := []part{
 		{"Sunbird supports ", ThemeGrey2},
 		{supportedLabel(supported), ThemeFg1},
 		{"  •  ", ThemeGrey0},
 		{statusLabel(st, supported), statusColor(st, supported)},
+	}
+	if st.Renderer == "opengl" {
+		parts = append(parts, part{"  •  ", ThemeGrey0}, part{"OpenGL", ThemeAccentAqua})
 	}
 	f := fontRegular(18)
 	total := float32(0)
