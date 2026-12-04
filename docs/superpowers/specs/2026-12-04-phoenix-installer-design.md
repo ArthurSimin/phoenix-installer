@@ -118,6 +118,13 @@ per OS.
   header, Repair and Uninstall still work on later runs.
 - `PHOENIX_INSTALLER_BASE` overrides the raw base URL, so a fork or mirror
   can serve the same bootstraps if the main repo disappears.
+- The six built binaries are also committed under `bin/` on `main`. If
+  GitHub's release host is blocked, the bootstraps fall back to
+  `raw.githubusercontent.com` for the same file and checksums.
+- The Windows bootstrap prefers `curl.exe` (present on Windows 10 1803+),
+  then `Invoke-WebRequest` with TLS 1.2 forced, then `WebClient`. This
+  avoids the PowerShell 5.1 failure where GitHub's release-assets redirect
+  drops the connection.
 - **Archive:** the repo publishes two GitHub releases, `phoenix-2498` and
   `phoenix-2.0.2`, each carrying the six `.distro` files and a checksum file.
   That is the copy of record if Discord's CDN or Sunbird's site dies. The
