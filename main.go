@@ -29,6 +29,9 @@ func main() {
 		insecure       = flag.Bool("insecure", false, "Allow --url without --sha256")
 		allowOutdated  = flag.Bool("allow-outdated", false, "Allow a build older than Sunbird supports")
 		forceNewer     = flag.Bool("force-newer", false, "Allow a build newer than Sunbird supports")
+		openglMode     = flag.Bool("opengl", false, "Use the OpenGL renderer instead of Vulkan (Linux)")
+		setOpenGL      = flag.Bool("set-opengl", false, "Switch an existing install to the OpenGL renderer (Linux)")
+		unsetOpenGL    = flag.Bool("unset-opengl", false, "Switch an existing install back to the default renderer (Linux)")
 		phoenixDir     = flag.String("phoenix-dir", "", "Override the Phoenix install directory")
 		appImage       = flag.String("appimage", "", "Override the Linux AppImage path")
 		yes            = flag.Bool("yes", false, "Do not ask questions (non-interactive)")
@@ -69,11 +72,20 @@ func main() {
 		AppImagePath:   *appImage,
 		AllowOutdated:  *allowOutdated,
 		ForceNewer:     *forceNewer,
+		OpenGL:         *openglMode,
 		Out:            os.Stdout,
+	}
+	if *openglMode && platform.OS != model.Linux {
+		fmt.Fprintln(os.Stderr, "phoenix-installer: OpenGL mode is Linux-only; ignoring --opengl")
+		opts.OpenGL = false
 	}
 
 	ctx := context.Background()
 	switch {
+	case *setOpenGL:
+		_, err = run.SetOpenGL(ctx, opts, true)
+	case *unsetOpenGL:
+		_, err = run.SetOpenGL(ctx, opts, false)
 	case *installAll || *repair:
 		_, err = run.InstallAll(ctx, opts)
 	case *installPhoenix:
