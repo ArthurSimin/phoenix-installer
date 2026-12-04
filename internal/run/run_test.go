@@ -3,16 +3,61 @@ package run
 import (
 	"context"
 	"errors"
+	"io"
 	"testing"
 
 	"github.com/ArthurSimin/phoenix-installer/internal/model"
+	"github.com/ArthurSimin/phoenix-installer/internal/opengl"
 	"github.com/ArthurSimin/phoenix-installer/internal/source"
+	"github.com/ArthurSimin/phoenix-installer/internal/state"
 )
+
+func TestLaunchPathFor(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	real := "/x/phoenix.appimage"
+	if got := launchPathFor(state.State{PhoenixPath: real}); got != real {
+		t.Fatalf("default = %q", got)
+	}
+	if err := opengl.Enable(real); err != nil {
+		t.Fatal(err)
+	}
+	if got := launchPathFor(state.State{PhoenixPath: real, Renderer: "opengl"}); got != opengl.WrapperPath() {
+		t.Fatalf("opengl = %q", got)
+	}
+}
 
 func resolverWithDeadManifest() *source.Resolver {
 	r := source.New()
 	r.Fetch = func(context.Context, string) ([]byte, error) { return nil, errors.New("dead") }
 	return r
+}
+
+func TestSetOpenGLTogglesState(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	if err := state.Save(state.State{PhoenixPath: "/x/phoenix.appimage", PhoenixVersion: "0.1.0.2498"}); err != nil {
+		t.Fatal(err)
+	}
+	opts := Options{
+		Platform: model.Platform{OS: model.Linux, Arch: "x64"},
+		Out:      io.Discard,
+	}
+
+	if _, err := SetOpenGL(context.Background(), opts, true); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := state.Load()
+	if got.Renderer != "opengl" || !opengl.Enabled() {
+		t.Fatalf("after on: renderer=%q enabled=%v", got.Renderer, opengl.Enabled())
+	}
+
+	if _, err := SetOpenGL(context.Background(), opts, false); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = state.Load()
+	if got.Renderer != "" || opengl.Enabled() {
+		t.Fatalf("after off: renderer=%q enabled=%v", got.Renderer, opengl.Enabled())
+	}
 }
 
 func TestChooseFallsBackToPin(t *testing.T) {
