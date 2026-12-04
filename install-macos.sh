@@ -56,11 +56,18 @@ bin="$dir/phoenix-installer"
 cp "$tmp/$asset" "$bin"
 chmod 755 "$bin"
 
+case " $* " in
+   *" --version "* | *" --help "* | *" --install "* | *" --install-phoenix "* | *" --install-sunbird "* | *" --launch "* | *" --repair "* | *" --uninstall "* | *" --yes "*)
+      exec "$bin" "$@"
+      ;;
+esac
+
 if [ -t 0 ]; then
    exec "$bin" "$@"
 fi
-if [ -r /dev/tty ] && [ -w /dev/tty ]; then
+if { exec 3</dev/tty; } 2>/dev/null; then
    exec "$bin" "$@" </dev/tty >/dev/tty 2>&1
 fi
-echo "phoenix-installer: no terminal available; run this from an interactive shell" >&2
+echo "phoenix-installer: no terminal available." >&2
+echo "Run it directly in a terminal: $bin" >&2
 exit 1
