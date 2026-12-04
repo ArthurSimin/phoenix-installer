@@ -62,7 +62,7 @@ GUI builds ship for Linux x64, Windows x64, and macOS on Intel and Apple Silicon
     Quit
 ```
 
-Non-interactive flags: `--install`, `--install-phoenix`, `--install-sunbird`, `--launch`, `--repair`, `--uninstall`, `--source`, `--url`, `--sha256`, `--phoenix-version`, `--allow-outdated`, `--force-newer`, `--insecure`, `--phoenix-dir`, `--appimage`, `--yes`, `--version`.
+Non-interactive flags: `--install`, `--install-phoenix`, `--install-sunbird`, `--launch`, `--repair`, `--uninstall`, `--source`, `--url`, `--sha256`, `--phoenix-version`, `--allow-outdated`, `--force-newer`, `--opengl`, `--set-opengl`, `--unset-opengl`, `--insecure`, `--phoenix-dir`, `--appimage`, `--yes`, `--version`.
 
 ## Which build it installs
 
@@ -88,6 +88,22 @@ This installer prefers Sunbird's pinned build:
 | macOS | `Discord Phoenix.app` in `/Applications` or `~/Applications` | `Sunbird.app` plus a re-signed copy |
 
 The installer itself lives in `~/.local/share/phoenix-installer`, `%LOCALAPPDATA%\phoenix-installer`, or `~/Library/Application Support/phoenix-installer`. Running the one-liner again updates it.
+
+## OpenGL mode (Linux)
+
+Phoenix renders with Vulkan first and only falls back to OpenGL when Vulkan is unavailable. On a machine without working Vulkan, that first path can crash before the fallback runs. OpenGL mode hides Vulkan from the Phoenix process, so its built-in OpenGL backend is used instead.
+
+```sh
+# while installing
+curl -fsSL https://raw.githubusercontent.com/ArthurSimin/phoenix-installer/main/install.sh | sh -s -- --install --opengl
+# on an existing install
+~/.local/share/phoenix-installer/phoenix-installer --set-opengl
+~/.local/share/phoenix-installer/phoenix-installer --unset-opengl
+```
+
+The menu and the desktop app show the same toggle on Linux. It writes a launcher at `~/.local/bin/discord-phoenix-opengl` and points Sunbird at it; turning it off removes the launcher and points Sunbird back at the real Phoenix file. It is reversible.
+
+While the mode is on, GPU video encode/decode can fall back to software. The OpenGL backend still needs a working driver (OpenGL 3.1+ or GLES 3.0). Windows and macOS use D3D and Metal, so the option is Linux-only.
 
 ## Archive
 
