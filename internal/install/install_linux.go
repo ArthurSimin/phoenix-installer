@@ -71,7 +71,12 @@ func installDistro(ctx context.Context, opts Options) (Result, error) {
 		return Result{}, err
 	}
 	wrapper := wrapperPath()
-	body := "#!/bin/sh\nexec \"" + filepath.Join(dest, "bin") + "/" + executableName(filesRoot) + "\" \"$@\"\n"
+	exe := executableName(filesRoot)
+	exePath := filepath.Join(dest, "bin", exe)
+	if _, err := os.Stat(exePath); err != nil {
+		exePath = filepath.Join(dest, exe)
+	}
+	body := "#!/bin/sh\nexec \"" + exePath + "\" \"$@\"\n"
 	if err := writeExecutable(wrapper, body); err != nil {
 		return Result{}, err
 	}

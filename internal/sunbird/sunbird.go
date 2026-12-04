@@ -95,7 +95,7 @@ func Installed(p model.Platform) (string, bool) {
 		return path, exists(path)
 	case model.Darwin:
 		for _, path := range []string{"/Applications/Sunbird.app", filepath.Join(homeDir(), "Applications", "Sunbird.app")} {
-			if exists(path) {
+			if pathExists(path) {
 				return path, true
 			}
 		}
@@ -168,6 +168,11 @@ func run(ctx context.Context, name string, args ...string) error {
 func exists(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && !info.IsDir()
+}
+
+func pathExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }
 
 func homeDir() string {

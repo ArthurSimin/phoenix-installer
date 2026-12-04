@@ -54,6 +54,7 @@ const (
 	screenDone
 	screenError
 	screenHelp
+	screenConfirm
 )
 
 // Model is the Bubble Tea state.
@@ -145,8 +146,22 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.screen = screenHelp
 					return m, nil
 				}
+				if m.choice == Uninstall {
+					m.screen = screenConfirm
+					return m, nil
+				}
 				m.screen = screenRunning
 				return m, m.action()
+			}
+		case screenConfirm:
+			switch msg.String() {
+			case "y", "Y", "enter":
+				m.screen = screenRunning
+				return m, m.action()
+			case "n", "N", "esc", "q":
+				m.screen = screenMenu
+			case "ctrl+c":
+				return m, tea.Quit
 			}
 		case screenHelp, screenDone, screenError:
 			switch msg.String() {
@@ -200,6 +215,9 @@ func (m Model) View() string {
 		b.WriteString("Sources, best first: Sunbird's pinned manifest, the embedded 2498\n")
 		b.WriteString("pin, this repo's archive, then the redeem mirror.\n\n")
 		b.WriteString(faint.Render("Press Enter to go back.") + "\n")
+	case screenConfirm:
+		b.WriteString(red.Render("This removes Phoenix and Sunbird, not your Discord data.") + "\n\n")
+		b.WriteString("Remove both? " + bold.Render("[y/N]") + "\n")
 	case screenRunning:
 		b.WriteString(cyan.Render("Working...") + "\n")
 		b.WriteString(faint.Render("Downloads can take a few minutes.") + "\n")

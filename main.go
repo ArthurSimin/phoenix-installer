@@ -25,6 +25,7 @@ func main() {
 		sourceName     = flag.String("source", "auto", "Source: auto, sunbird-pinned, pin-2498, archive-2498, archive-2.0.2, redeem-mirror")
 		manualURL      = flag.String("url", "", "Install from a specific URL")
 		manualSHA      = flag.String("sha256", "", "SHA-256 for --url")
+		phoenixVersion = flag.String("phoenix-version", "", "Version label for --url (e.g. 0.1.0.2498)")
 		insecure       = flag.Bool("insecure", false, "Allow --url without --sha256")
 		allowOutdated  = flag.Bool("allow-outdated", false, "Allow a build older than Sunbird supports")
 		forceNewer     = flag.Bool("force-newer", false, "Allow a build newer than Sunbird supports")
@@ -57,17 +58,18 @@ func main() {
 	}
 
 	opts := run.Options{
-		Platform:      platform,
-		Resolver:      resolver,
-		Source:        *sourceName,
-		ManualURL:     *manualURL,
-		ManualSHA256:  *manualSHA,
-		Insecure:      *insecure,
-		PhoenixDir:    *phoenixDir,
-		AppImagePath:  *appImage,
-		AllowOutdated: *allowOutdated,
-		ForceNewer:    *forceNewer,
-		Out:           os.Stdout,
+		Platform:       platform,
+		Resolver:       resolver,
+		Source:         *sourceName,
+		ManualURL:      *manualURL,
+		ManualSHA256:   *manualSHA,
+		PhoenixVersion: *phoenixVersion,
+		Insecure:       *insecure,
+		PhoenixDir:     *phoenixDir,
+		AppImagePath:   *appImage,
+		AllowOutdated:  *allowOutdated,
+		ForceNewer:     *forceNewer,
+		Out:            os.Stdout,
 	}
 
 	ctx := context.Background()

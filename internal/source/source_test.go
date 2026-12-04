@@ -58,7 +58,7 @@ func TestArchiveUsesReleaseURL(t *testing.T) {
 	for _, b := range got {
 		if b.Origin == "archive-2498" {
 			found = true
-			want := "https://github.com/ArthurSimin/phoenix-installer/releases/download/archive-2498/osx-arm64.distro"
+			want := "https://github.com/ArthurSimin/phoenix-installer/releases/download/phoenix-2498/osx-arm64.distro"
 			if b.URL != want {
 				t.Fatalf("url = %s", b.URL)
 			}

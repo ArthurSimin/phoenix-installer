@@ -149,7 +149,11 @@ func (r *Resolver) archive(builds map[string]model.Build, key, origin string) (m
 	if base == "" {
 		base = defaultArchive
 	}
-	b.URL = strings.TrimRight(base, "/") + "/" + origin + "/" + key + ".distro"
+	tag := "phoenix-2498"
+	if origin == "archive-2.0.2" {
+		tag = "phoenix-2.0.2"
+	}
+	b.URL = strings.TrimRight(base, "/") + "/" + tag + "/" + key + ".distro"
 	b.Origin = origin
 	return b, true
 }

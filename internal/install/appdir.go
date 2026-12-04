@@ -26,6 +26,14 @@ func AssembleAppDir(filesRoot, version, arch, dst string) (string, error) {
 		}
 	}
 
+	// Package 2.0.2 can put the executable at the files/ root.
+	exePath := filepath.Join(usr, "bin", exe)
+	if _, err := os.Stat(exePath); err != nil {
+		if err := copyFile(filepath.Join(filesRoot, exe), exePath, 0o755); err != nil {
+			return "", err
+		}
+	}
+
 	appRun := "#!/bin/sh\nhere=\"$(dirname \"$(readlink -f \"$0\")\")\"\nexec \"$here/usr/bin/" + exe + "\" \"$@\"\n"
 	if err := writeExecutable(filepath.Join(dst, "AppRun"), appRun); err != nil {
 		return "", err

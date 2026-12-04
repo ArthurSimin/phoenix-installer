@@ -152,8 +152,9 @@ per OS.
   plus `Unofficial. Not affiliated with Discord.`
 - Non-interactive flags mirror Equilotl: `--install`, `--install-phoenix`,
   `--install-sunbird`, `--launch`, `--repair`, `--uninstall`, `--source`,
-  `--url`, `--sha256`, `--allow-outdated`, `--force-newer`, `--insecure`,
-  `--phoenix-dir`, `--yes`, `--update-self`, `--version`, `--help`.
+  `--url`, `--sha256`, `--phoenix-version`, `--allow-outdated`,
+  `--force-newer`, `--insecure`, `--phoenix-dir`, `--appimage`, `--yes`,
+  `--update-self`, `--version`, `--help`.
 
 ### Source resolution
 

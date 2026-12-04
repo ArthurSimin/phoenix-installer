@@ -42,7 +42,7 @@ Each command downloads the right binary, checks its SHA-256, installs it under y
     Quit
 ```
 
-Non-interactive flags: `--install`, `--install-phoenix`, `--install-sunbird`, `--launch`, `--repair`, `--uninstall`, `--source`, `--url`, `--sha256`, `--allow-outdated`, `--force-newer`, `--insecure`, `--phoenix-dir`, `--appimage`, `--yes`, `--version`.
+Non-interactive flags: `--install`, `--install-phoenix`, `--install-sunbird`, `--launch`, `--repair`, `--uninstall`, `--source`, `--url`, `--sha256`, `--phoenix-version`, `--allow-outdated`, `--force-newer`, `--insecure`, `--phoenix-dir`, `--appimage`, `--yes`, `--version`.
 
 ## Which build it installs
 

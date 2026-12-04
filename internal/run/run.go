@@ -19,19 +19,20 @@ import (
 
 // Options is the whole configuration for one action.
 type Options struct {
-	Platform      model.Platform
-	Resolver      *source.Resolver
-	Source        string
-	ManualURL     string
-	ManualSHA256  string
-	Insecure      bool
-	PhoenixDir    string
-	AppImagePath  string
-	AllowOutdated bool
-	ForceNewer    bool
-	WorkDir       string
-	Out           io.Writer
-	Progress      func(stage string, done, total int64)
+	Platform       model.Platform
+	Resolver       *source.Resolver
+	Source         string
+	ManualURL      string
+	ManualSHA256   string
+	PhoenixVersion string
+	Insecure       bool
+	PhoenixDir     string
+	AppImagePath   string
+	AllowOutdated  bool
+	ForceNewer     bool
+	WorkDir        string
+	Out            io.Writer
+	Progress       func(stage string, done, total int64)
 }
 
 // Result reports where things landed.
@@ -68,6 +69,9 @@ func InstallPhoenix(ctx context.Context, opts Options) (Result, error) {
 	build, err := choose(ctx, opts)
 	if err != nil {
 		return Result{}, err
+	}
+	if build.Version == "" && opts.PhoenixVersion != "" {
+		build.Version = opts.PhoenixVersion
 	}
 	supported := opts.Resolver.SupportedVersion(ctx, opts.Platform.OS)
 	if build.Version == "" {
@@ -198,6 +202,12 @@ func Uninstall(ctx context.Context, opts Options, removePhoenix, removeSunbird b
 		if path != "" {
 			if err := os.RemoveAll(path); err != nil {
 				return err
+			}
+			if home, err := os.UserHomeDir(); err == nil {
+				wrapper := filepath.Join(home, ".local", "bin", "discord-phoenix")
+				if path == wrapper {
+					_ = os.RemoveAll(filepath.Join(home, ".local", "share", "discord-phoenix"))
+				}
 			}
 		}
 	}
