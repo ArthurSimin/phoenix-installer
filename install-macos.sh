@@ -1,0 +1,66 @@
+#!/bin/sh
+# macOS entry point. Same installer, macOS asset names.
+#
+#   curl -fsSL https://raw.githubusercontent.com/ArthurSimin/phoenix-installer/main/install-macos.sh | sh
+set -eu
+
+if [ "$(uname -s)" != Darwin ]; then
+   echo "phoenix-installer: this script is for macOS; use install.sh on Linux" >&2
+   exit 1
+fi
+
+base=${PHOENIX_INSTALLER_BASE:-https://github.com/ArthurSimin/phoenix-installer/releases/latest/download}
+
+case "$(uname -m)" in
+   x86_64 | amd64) arch=amd64 ;;
+   arm64 | aarch64) arch=arm64 ;;
+   *)
+      echo "phoenix-installer: unsupported architecture: $(uname -m)" >&2
+      exit 1
+      ;;
+esac
+
+asset="phoenix-installer-darwin-$arch"
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/phoenix-installer.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT INT TERM
+
+fetch() {
+   if command -v curl >/dev/null 2>&1; then
+      curl -fsSL --retry 3 --connect-timeout 20 "$1" -o "$2"
+   elif command -v wget >/dev/null 2>&1; then
+      wget -qO "$2" "$1"
+   else
+      echo "phoenix-installer: curl or wget is required" >&2
+      exit 1
+   fi
+}
+
+echo "Downloading $asset..."
+fetch "$base/$asset" "$tmp/$asset"
+fetch "$base/checksums.txt" "$tmp/checksums.txt"
+
+expected=$(sed -n "s/^\([a-f0-9]\{64\}\)  $asset$/\1/p" "$tmp/checksums.txt")
+if [ -z "$expected" ]; then
+   echo "phoenix-installer: checksum for $asset is missing" >&2
+   exit 1
+fi
+actual=$(shasum -a 256 "$tmp/$asset" | awk '{print $1}')
+if [ "$actual" != "$expected" ]; then
+   echo "phoenix-installer: checksum mismatch for $asset" >&2
+   exit 1
+fi
+
+dir="${XDG_DATA_HOME:-$HOME/.local/share}/phoenix-installer"
+mkdir -p "$dir"
+bin="$dir/phoenix-installer"
+cp "$tmp/$asset" "$bin"
+chmod 755 "$bin"
+
+if [ -t 0 ]; then
+   exec "$bin" "$@"
+fi
+if [ -r /dev/tty ] && [ -w /dev/tty ]; then
+   exec "$bin" "$@" </dev/tty >/dev/tty 2>&1
+fi
+echo "phoenix-installer: no terminal available; run this from an interactive shell" >&2
+exit 1

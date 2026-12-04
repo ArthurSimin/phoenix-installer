@@ -1,0 +1,224 @@
+// Package tui is the Equilotl-style terminal interface.
+package tui
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+
+	"github.com/ArthurSimin/phoenix-installer/internal/run"
+	"github.com/ArthurSimin/phoenix-installer/internal/source"
+	"github.com/ArthurSimin/phoenix-installer/internal/state"
+)
+
+// Choice is a menu action.
+type Choice int
+
+const (
+	InstallAll Choice = iota
+	InstallPhoenix
+	InstallSunbird
+	Launch
+	Repair
+	Uninstall
+	Help
+	Quit
+)
+
+var choices = []string{
+	"Install Phoenix + Sunbird (recommended)",
+	"Install / Update Phoenix only",
+	"Install / Update Sunbird only",
+	"Launch Phoenix through Sunbird",
+	"Repair",
+	"Uninstall",
+	"View Help",
+	"Quit",
+}
+
+const warning = "If you're not a Discord employee you WILL need Sunbird to make it launch and work correctly."
+
+// Options is everything the UI needs.
+type Options struct {
+	Run run.Options
+}
+
+type screen int
+
+const (
+	screenMenu screen = iota
+	screenRunning
+	screenDone
+	screenError
+	screenHelp
+)
+
+// Model is the Bubble Tea state.
+type Model struct {
+	opts    Options
+	cursor  int
+	choice  Choice
+	screen  screen
+	message string
+	err     error
+	status  string
+}
+
+type doneMsg struct {
+	result run.Result
+	err    error
+}
+
+var (
+	cyan  = lipgloss.NewStyle().Foreground(lipgloss.Color("6")).Bold(true)
+	faint = lipgloss.NewStyle().Faint(true)
+	red   = lipgloss.NewStyle().Foreground(lipgloss.Color("1"))
+	green = lipgloss.NewStyle().Foreground(lipgloss.Color("2"))
+	bold  = lipgloss.NewStyle().Bold(true)
+)
+
+// NewModel builds the first screen.
+func NewModel(opts Options) Model {
+	status := "Phoenix: not installed"
+	if s, err := state.Load(); err == nil {
+		if s.PhoenixVersion != "" {
+			status = "Phoenix " + s.PhoenixVersion
+			if s.SunbirdPath != "" {
+				status += "  •  Sunbird ready"
+			}
+		}
+	}
+	if opts.Run.Resolver == nil {
+		opts.Run.Resolver = source.New()
+	}
+	return Model{opts: opts, status: status}
+}
+
+// Run starts the interactive program.
+func Run(opts Options) error {
+	_, err := tea.NewProgram(NewModel(opts), tea.WithAltScreen()).Run()
+	return err
+}
+
+// Init implements tea.Model.
+func (m Model) Init() tea.Cmd { return nil }
+
+// Update implements tea.Model.
+func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case doneMsg:
+		m.screen = screenDone
+		if msg.err != nil {
+			m.screen = screenError
+			m.err = msg.err
+			return m, nil
+		}
+		m.message = fmt.Sprintf("Done: Phoenix %s at %s", msg.result.PhoenixVersion, msg.result.PhoenixPath)
+		if msg.result.SunbirdPath != "" {
+			m.message += "\nSunbird: " + msg.result.SunbirdPath
+		}
+		return m, nil
+
+	case tea.KeyMsg:
+		switch m.screen {
+		case screenMenu:
+			switch msg.String() {
+			case "ctrl+c", "q":
+				return m, tea.Quit
+			case "up", "k":
+				if m.cursor > 0 {
+					m.cursor--
+				}
+			case "down", "j":
+				if m.cursor < len(choices)-1 {
+					m.cursor++
+				}
+			case "enter":
+				m.choice = Choice(m.cursor)
+				if m.choice == Quit {
+					return m, tea.Quit
+				}
+				if m.choice == Help {
+					m.screen = screenHelp
+					return m, nil
+				}
+				m.screen = screenRunning
+				return m, m.action()
+			}
+		case screenHelp, screenDone, screenError:
+			switch msg.String() {
+			case "enter", "esc", "q":
+				m.screen = screenMenu
+				m.err = nil
+				m.message = ""
+			case "ctrl+c":
+				return m, tea.Quit
+			}
+		}
+	}
+	return m, nil
+}
+
+func (m Model) action() tea.Cmd {
+	choice := m.choice
+	opts := m.opts.Run
+	return func() tea.Msg {
+		ctx := context.Background()
+		switch choice {
+		case InstallAll, Repair:
+			res, err := run.InstallAll(ctx, opts)
+			return doneMsg{result: res, err: err}
+		case InstallPhoenix:
+			res, err := run.InstallPhoenix(ctx, opts)
+			return doneMsg{result: res, err: err}
+		case InstallSunbird:
+			res, err := run.InstallSunbird(ctx, opts)
+			return doneMsg{result: res, err: err}
+		case Launch:
+			return doneMsg{err: run.Launch(ctx, opts)}
+		case Uninstall:
+			return doneMsg{err: run.Uninstall(ctx, opts, true, true)}
+		}
+		return doneMsg{}
+	}
+}
+
+// View implements tea.Model.
+func (m Model) View() string {
+	var b strings.Builder
+	b.WriteString(red.Render("! "+warning) + "\n")
+	b.WriteString(faint.Render("Unofficial. Not affiliated with Discord.  •  "+m.status) + "\n\n")
+
+	switch m.screen {
+	case screenHelp:
+		b.WriteString(bold.Render("Help") + "\n\n")
+		b.WriteString("This installer fetches the build Sunbird supports, verifies it,\n")
+		b.WriteString("installs Phoenix, then runs Sunbird's official installer.\n\n")
+		b.WriteString("Sources, best first: Sunbird's pinned manifest, the embedded 2498\n")
+		b.WriteString("pin, this repo's archive, then the redeem mirror.\n\n")
+		b.WriteString(faint.Render("Press Enter to go back.") + "\n")
+	case screenRunning:
+		b.WriteString(cyan.Render("Working...") + "\n")
+		b.WriteString(faint.Render("Downloads can take a few minutes.") + "\n")
+	case screenDone:
+		b.WriteString(green.Render(m.message) + "\n\n")
+		b.WriteString(faint.Render("Press Enter to go back.") + "\n")
+	case screenError:
+		b.WriteString(red.Render("Failed: "+m.err.Error()) + "\n\n")
+		b.WriteString(faint.Render("Press Enter to go back.") + "\n")
+	default:
+		b.WriteString(faint.Render("Use arrow keys to navigate, Enter to confirm") + "\n")
+		b.WriteString(cyan.Render("?") + " " + bold.Render("What would you like to do?") + "\n")
+		for i, choice := range choices {
+			if i == m.cursor {
+				b.WriteString("  " + cyan.Render("▸") + " " + bold.Render(choice) + "\n")
+			} else {
+				b.WriteString("    " + choice + "\n")
+			}
+		}
+	}
+	return b.String()
+}

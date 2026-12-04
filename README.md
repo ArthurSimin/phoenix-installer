@@ -1,0 +1,106 @@
+# phoenix-installer
+
+> **If you're not a Discord employee you WILL need Sunbird to make it launch and work correctly.**
+
+Discord Phoenix is Discord's internal desktop build. It ships with an access gate and no public install flow. [Sunbird](https://sunbird.tools/) opens that gate and provides the plugin runtime. This installer fetches a Phoenix build, verifies it, installs it, then runs Sunbird's official installer for you.
+
+Unofficial. Not affiliated with Discord.
+
+## Install
+
+**Linux**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ArthurSimin/phoenix-installer/main/install.sh | sh
+```
+
+**macOS**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ArthurSimin/phoenix-installer/main/install-macos.sh | sh
+```
+
+**Windows** (PowerShell)
+
+```powershell
+irm https://raw.githubusercontent.com/ArthurSimin/phoenix-installer/main/install.ps1 | iex
+```
+
+Each command downloads the right binary, checks its SHA-256, installs it under your user account, and opens the same arrow-key menu as [Equilotl](https://github.com/Equicord/Equilotl). No admin rights.
+
+## Menu
+
+```
+? What would you like to do?
+  ▸ Install Phoenix + Sunbird (recommended)
+    Install / Update Phoenix only
+    Install / Update Sunbird only
+    Launch Phoenix through Sunbird
+    Repair
+    Uninstall
+    View Help
+    Quit
+```
+
+Non-interactive flags: `--install`, `--install-phoenix`, `--install-sunbird`, `--launch`, `--repair`, `--uninstall`, `--source`, `--url`, `--sha256`, `--allow-outdated`, `--force-newer`, `--insecure`, `--phoenix-dir`, `--appimage`, `--yes`, `--version`.
+
+## Which build it installs
+
+Discord's current official manifest serves **2.0.2**, but Sunbird currently pins and verifies **0.1.0.2498**. Installing "latest" is how you get the *"Discord is newer than Sunbird supports"* banner.
+
+This installer prefers Sunbird's pinned build:
+
+1. `https://update.sunbird.tools/discord.json` (live, hashed)
+2. the duplicate in Sunbird's GitHub repo
+3. the 2498 pin frozen into this binary
+4. this repo's `phoenix-2498` release archive
+5. the `dl.redeem.saarland` mirror (an older 0.1.0.2383 AppImage; needs `--allow-outdated`)
+6. a URL you pass with `--url` + `--sha256`
+
+`--force-newer` unlocks the archived 2.0.2 build. `--allow-outdated` unlocks older mirrors. The installer checks the version before it writes anything.
+
+## What gets installed
+
+| Platform | Phoenix | Sunbird |
+| --- | --- | --- |
+| Linux | `~/AppImages/discord_phoenix.appimage`, or a portable folder with a `~/.local/bin/discord-phoenix` launcher | `~/.local/share/sunbird`, menu entries |
+| Windows | `%LOCALAPPDATA%\DiscordPhoenix\app` | `%LOCALAPPDATA%\Sunbird` |
+| macOS | `Discord Phoenix.app` in `/Applications` or `~/Applications` | `Sunbird.app` plus a re-signed copy |
+
+The installer itself lives in `~/.local/share/phoenix-installer`, `%LOCALAPPDATA%\phoenix-installer`, or `~/Library/Application Support/phoenix-installer`. Running the one-liner again updates it.
+
+## Archive
+
+If Discord's CDN or Sunbird's site disappears, this repo keeps the six desktop `.distro` files for **2498** and **2.0.2** in the `phoenix-2498` and `phoenix-2.0.2` releases, with checksums. The resolver uses the 2498 archive automatically.
+
+## Safety
+
+- HTTPS only.
+- Size and SHA-256 are checked before unpacking.
+- A mismatch aborts and names the source.
+- Nothing runs as root/admin.
+- Sunbird comes from its official endpoints; its scripts are checked against Sunbird's published `launcher_crcs` where available.
+- Manual `--url` requires `--sha256` unless you pass `--insecure`.
+
+## Uninstall
+
+Use the menu's **Uninstall** action, or:
+
+```sh
+# Linux / macOS
+curl -fsSL https://assets.sunbird.tools/plugins/sunbird-linux.sh | sh -s -- --uninstall
+# macOS uses sunbird-macos.sh
+```
+
+On Windows run `%LOCALAPPDATA%\Sunbird\sunbird.exe --uninstall`. Phoenix's own folder is removed by the menu.
+
+## Notes
+
+- SmartScreen and Gatekeeper will warn about unsigned binaries.
+- Sunbird may ask you to sign in once on macOS because it runs a re-signed copy.
+- Phoenix is an unreleased alpha. Bugs in Phoenix are not installer bugs.
+- If Sunbird ever stops supporting a build, update both from the menu.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

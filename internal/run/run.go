@@ -1,0 +1,269 @@
+// Package run orchestrates resolve, download, install and Sunbird.
+package run
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/ArthurSimin/phoenix-installer/internal/install"
+	"github.com/ArthurSimin/phoenix-installer/internal/model"
+	"github.com/ArthurSimin/phoenix-installer/internal/source"
+	"github.com/ArthurSimin/phoenix-installer/internal/state"
+	"github.com/ArthurSimin/phoenix-installer/internal/sunbird"
+)
+
+// Options is the whole configuration for one action.
+type Options struct {
+	Platform      model.Platform
+	Resolver      *source.Resolver
+	Source        string
+	ManualURL     string
+	ManualSHA256  string
+	Insecure      bool
+	PhoenixDir    string
+	AppImagePath  string
+	AllowOutdated bool
+	ForceNewer    bool
+	WorkDir       string
+	Out           io.Writer
+	Progress      func(stage string, done, total int64)
+}
+
+// Result reports where things landed.
+type Result struct {
+	PhoenixPath    string
+	PhoenixVersion string
+	SunbirdPath    string
+}
+
+// InstallAll installs Phoenix, then Sunbird, then saves state.
+func InstallAll(ctx context.Context, opts Options) (Result, error) {
+	res, err := InstallPhoenix(ctx, opts)
+	if err != nil {
+		return Result{}, err
+	}
+	res, err = installSunbird(ctx, opts, res)
+	if err != nil {
+		return res, err
+	}
+	return res, nil
+}
+
+// InstallPhoenix resolves, verifies and installs Phoenix only.
+func InstallPhoenix(ctx context.Context, opts Options) (Result, error) {
+	if opts.Resolver == nil {
+		opts.Resolver = source.New()
+	}
+	opts.Resolver.AllowNewer = opts.ForceNewer
+	out := opts.Out
+	if out == nil {
+		out = os.Stdout
+	}
+
+	build, err := choose(ctx, opts)
+	if err != nil {
+		return Result{}, err
+	}
+	supported := opts.Resolver.SupportedVersion(ctx, opts.Platform.OS)
+	if build.Version == "" {
+		fmt.Fprintf(out, "Warning: %s does not declare a version; Sunbird may not recognise it.\n", build.Origin)
+	} else {
+		switch model.CompareVersions(build.Version, supported) {
+		case 1:
+			if !opts.ForceNewer {
+				return Result{}, fmt.Errorf("%s is newer than Sunbird supports (%s); rerun with --force-newer to override", build.Version, supported)
+			}
+		case -1:
+			if !opts.AllowOutdated {
+				return Result{}, fmt.Errorf("%s is older than Sunbird supports (%s); rerun with --allow-outdated to override", build.Version, supported)
+			}
+		}
+	}
+
+	workDir := opts.WorkDir
+	cleanup := false
+	if workDir == "" {
+		dir, err := os.MkdirTemp("", "phoenix-installer-")
+		if err != nil {
+			return Result{}, err
+		}
+		workDir = dir
+		cleanup = true
+	}
+	if cleanup {
+		defer os.RemoveAll(workDir)
+	}
+
+	dest := filepath.Join(workDir, "downloads", build.Key()+"-"+build.Version+extension(build.URL))
+	fmt.Fprintf(out, "Downloading Phoenix %s from %s...\n", build.Label(), build.Origin)
+	if err := opts.Resolver.Download(ctx, build, dest, func(done, total int64) {
+		if opts.Progress != nil {
+			opts.Progress("download", done, total)
+		}
+	}); err != nil {
+		return Result{}, err
+	}
+
+	if opts.Progress != nil {
+		opts.Progress("install", 0, 0)
+	}
+	installed, err := install.Install(ctx, install.Options{
+		Platform:     opts.Platform,
+		Build:        build,
+		Artifact:     dest,
+		WorkDir:      workDir,
+		InstallDir:   opts.PhoenixDir,
+		AppImagePath: opts.AppImagePath,
+	})
+	if err != nil {
+		return Result{}, err
+	}
+
+	s, _ := state.Load()
+	s.PhoenixPath = installed.PhoenixPath
+	s.PhoenixVersion = installed.PhoenixVersion
+	s.Source = build.Origin
+	if err := state.Save(s); err != nil {
+		return Result{}, err
+	}
+
+	fmt.Fprintf(out, "Installed Phoenix %s at %s\n", installed.PhoenixVersion, installed.PhoenixPath)
+	return Result{PhoenixPath: installed.PhoenixPath, PhoenixVersion: installed.PhoenixVersion}, nil
+}
+
+// InstallSunbird installs Sunbird for an existing Phoenix.
+func InstallSunbird(ctx context.Context, opts Options) (Result, error) {
+	return installSunbird(ctx, opts, Result{})
+}
+
+func installSunbird(ctx context.Context, opts Options, res Result) (Result, error) {
+	out := opts.Out
+	if out == nil {
+		out = os.Stdout
+	}
+	s, _ := state.Load()
+	if res.PhoenixPath == "" {
+		res.PhoenixPath = s.PhoenixPath
+		res.PhoenixVersion = s.PhoenixVersion
+	}
+	if res.PhoenixPath == "" {
+		return res, errors.New("Phoenix is not installed yet; install it first")
+	}
+	if _, err := os.Stat(res.PhoenixPath); err != nil {
+		return res, fmt.Errorf("Phoenix is missing at %s", res.PhoenixPath)
+	}
+
+	fmt.Fprintln(out, "Installing Sunbird...")
+	if err := sunbird.Install(ctx, opts.Platform, res.PhoenixPath); err != nil {
+		return res, err
+	}
+	if path, ok := sunbird.Installed(opts.Platform); ok {
+		res.SunbirdPath = path
+		s.SunbirdPath = path
+		s.PhoenixPath = res.PhoenixPath
+		s.PhoenixVersion = res.PhoenixVersion
+		_ = state.Save(s)
+		fmt.Fprintf(out, "Sunbird is ready at %s\n", path)
+	} else {
+		fmt.Fprintln(out, "Sunbird installer finished; launcher not found in the usual place.")
+	}
+	return res, nil
+}
+
+// Launch starts Phoenix through Sunbird.
+func Launch(ctx context.Context, opts Options) error {
+	return sunbird.Launch(ctx, opts.Platform)
+}
+
+// Uninstall removes what the user asks for.
+func Uninstall(ctx context.Context, opts Options, removePhoenix, removeSunbird bool) error {
+	s, _ := state.Load()
+	if removeSunbird {
+		if _, ok := sunbird.Installed(opts.Platform); ok {
+			if err := sunbird.Uninstall(ctx, opts.Platform); err != nil {
+				return err
+			}
+		}
+	}
+	if removePhoenix {
+		path := s.PhoenixPath
+		if path == "" {
+			path = opts.PhoenixDir
+		}
+		if path != "" {
+			if err := os.RemoveAll(path); err != nil {
+				return err
+			}
+		}
+	}
+	if removeSunbird {
+		s.SunbirdPath = ""
+	}
+	if removePhoenix {
+		s.PhoenixPath = ""
+		s.PhoenixVersion = ""
+		s.Source = ""
+	}
+	return state.Save(s)
+}
+
+func choose(ctx context.Context, opts Options) (model.Build, error) {
+	if opts.ManualURL != "" {
+		return manualBuild(opts)
+	}
+	candidates, errs := opts.Resolver.Candidates(ctx, opts.Platform)
+	if opts.Source != "" && !strings.EqualFold(opts.Source, "auto") {
+		filtered := candidates[:0]
+		for _, b := range candidates {
+			if b.Origin == opts.Source {
+				filtered = append(filtered, b)
+			}
+		}
+		candidates = filtered
+	}
+	if len(candidates) == 0 {
+		if len(errs) > 0 {
+			return model.Build{}, fmt.Errorf("no usable Phoenix source: %v", errs[0])
+		}
+		return model.Build{}, errors.New("no usable Phoenix source")
+	}
+	return candidates[0], nil
+}
+
+func manualBuild(opts Options) (model.Build, error) {
+	if opts.ManualSHA256 == "" && !opts.Insecure {
+		return model.Build{}, errors.New("--url needs --sha256 (or --insecure)")
+	}
+	kind := model.DistroTar
+	lower := strings.ToLower(opts.ManualURL)
+	switch {
+	case strings.HasSuffix(lower, ".appimage"):
+		kind = model.AppImage
+	case strings.HasSuffix(lower, ".zip"):
+		kind = model.MacZip
+	case strings.HasSuffix(lower, ".exe"):
+		kind = model.WindowsSetup
+	}
+	return model.Build{
+		OS:     opts.Platform.OS,
+		Arch:   opts.Platform.Arch,
+		URL:    opts.ManualURL,
+		SHA256: opts.ManualSHA256,
+		Kind:   kind,
+		Origin: "manual",
+	}, nil
+}
+
+func extension(url string) string {
+	for _, ext := range []string{".distro", ".AppImage", ".appimage", ".zip", ".exe"} {
+		if strings.HasSuffix(strings.ToLower(url), strings.ToLower(ext)) {
+			return ext
+		}
+	}
+	return ".bin"
+}

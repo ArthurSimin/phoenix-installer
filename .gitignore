@@ -1,0 +1,6 @@
+/dist/
+/phoenix-installer
+/phoenix-installer.exe
+*.part
+*.tmp
+.DS_Store
