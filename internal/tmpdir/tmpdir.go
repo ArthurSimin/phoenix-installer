@@ -104,7 +104,11 @@ func BaseWith(minFree int64) string {
 
 // New creates a unique subdirectory under Base.
 func New(prefix string) (string, error) {
-	base := Base()
+	return NewIn(Base(), prefix)
+}
+
+// NewIn creates a unique subdirectory under base, creating base if needed.
+func NewIn(base, prefix string) (string, error) {
 	if err := os.MkdirAll(base, 0o755); err != nil {
 		return "", err
 	}

@@ -99,41 +99,7 @@ func InstallPhoenix(ctx context.Context, opts Options) (Result, error) {
 		}
 	}
 
-	workDir := opts.WorkDir
-	cleanup := false
-	if workDir == "" {
-		dir, err := tmpdir.New("phoenix-installer-")
-		if err != nil {
-			return Result{}, err
-		}
-		workDir = dir
-		cleanup = true
-	}
-	if cleanup {
-		defer os.RemoveAll(workDir)
-	}
-
-	dest := filepath.Join(workDir, "downloads", build.Key()+"-"+build.Version+extension(build.URL))
-	fmt.Fprintf(out, "Downloading Phoenix %s from %s...\n", build.Label(), build.Origin)
-	if err := opts.Resolver.Download(ctx, build, dest, func(done, total int64) {
-		if opts.Progress != nil {
-			opts.Progress("download", done, total)
-		}
-	}); err != nil {
-		return Result{}, err
-	}
-
-	if opts.Progress != nil {
-		opts.Progress("install", 0, 0)
-	}
-	installed, err := install.Install(ctx, install.Options{
-		Platform:     opts.Platform,
-		Build:        build,
-		Artifact:     dest,
-		WorkDir:      workDir,
-		InstallDir:   opts.PhoenixDir,
-		AppImagePath: opts.AppImagePath,
-	})
+	installed, err := installPhoenixArtifact(ctx, opts, build, out)
 	if err != nil {
 		return Result{}, err
 	}
@@ -148,6 +114,77 @@ func InstallPhoenix(ctx context.Context, opts Options) (Result, error) {
 
 	fmt.Fprintf(out, "Installed Phoenix %s at %s\n", installed.PhoenixVersion, installed.PhoenixPath)
 	return Result{PhoenixPath: installed.PhoenixPath, PhoenixVersion: installed.PhoenixVersion}, nil
+}
+
+// installPhoenixArtifact downloads and installs one build. With no explicit
+// work directory it tries the platform temp dir, then the user cache, then a
+// home folder, moving on if a location runs out of space. Phoenix expands to
+// a few gigabytes, and /tmp is often a small tmpfs.
+func installPhoenixArtifact(ctx context.Context, opts Options, build model.Build, out io.Writer) (install.Result, error) {
+	type attempt struct {
+		label string
+		open  func() (string, error)
+	}
+
+	var attempts []attempt
+	if opts.WorkDir != "" {
+		wd := opts.WorkDir
+		attempts = append(attempts, attempt{"work dir", func() (string, error) { return wd, nil }})
+	} else {
+		for _, base := range tmpdir.Candidates() {
+			base := base
+			attempts = append(attempts, attempt{base, func() (string, error) {
+				return tmpdir.NewIn(base, "phoenix-installer-")
+			}})
+		}
+	}
+
+	var lastErr error
+	for i, at := range attempts {
+		workDir, err := at.open()
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		res, err := installPhoenixInto(ctx, opts, build, out, workDir)
+		_ = os.RemoveAll(workDir)
+		if err == nil {
+			return res, nil
+		}
+		lastErr = err
+		if !tmpdir.OutOfSpace(err) || i == len(attempts)-1 {
+			return install.Result{}, err
+		}
+		fmt.Fprintf(out, "Not enough room in %s; retrying in %s...\n", at.label, attempts[i+1].label)
+		if opts.Progress != nil {
+			opts.Progress("retry", 0, 0)
+		}
+	}
+	return install.Result{}, lastErr
+}
+
+func installPhoenixInto(ctx context.Context, opts Options, build model.Build, out io.Writer, workDir string) (install.Result, error) {
+	dest := filepath.Join(workDir, "downloads", build.Key()+"-"+build.Version+extension(build.URL))
+	fmt.Fprintf(out, "Downloading Phoenix %s from %s...\n", build.Label(), build.Origin)
+	if err := opts.Resolver.Download(ctx, build, dest, func(done, total int64) {
+		if opts.Progress != nil {
+			opts.Progress("download", done, total)
+		}
+	}); err != nil {
+		return install.Result{}, err
+	}
+
+	if opts.Progress != nil {
+		opts.Progress("install", 0, 0)
+	}
+	return install.Install(ctx, install.Options{
+		Platform:     opts.Platform,
+		Build:        build,
+		Artifact:     dest,
+		WorkDir:      workDir,
+		InstallDir:   opts.PhoenixDir,
+		AppImagePath: opts.AppImagePath,
+	})
 }
 
 // InstallSunbird installs Sunbird for an existing Phoenix.

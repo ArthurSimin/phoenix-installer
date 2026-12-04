@@ -63,6 +63,8 @@ jobs:
 
   build-gui-linux:
     needs: test
+    # GUI assets are best-effort; never hold back the CLI release.
+    continue-on-error: true
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -89,6 +91,7 @@ jobs:
 
   build-gui-macos:
     needs: test
+    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
@@ -115,10 +118,17 @@ jobs:
 
   build-gui-windows:
     needs: test
+    continue-on-error: true
     runs-on: windows-latest
     defaults:
       run:
         shell: msys2 {0}
+    env:
+      # cimgui-go passes `-l:cimgui.a`, which Go's cgo flag check blocks
+      # unless it is explicitly allowed.
+      CGO_LDFLAGS_ALLOW: ".*"
+      CGO_CFLAGS_ALLOW: ".*"
+      CGO_CXXFLAGS_ALLOW: ".*"
     steps:
       - uses: actions/checkout@v4
       - uses: msys2/setup-msys2@v2
@@ -139,7 +149,7 @@ jobs:
           set -eu
           mkdir -p dist
           CGO_ENABLED=1 GOOS=windows GOARCH=amd64 CC=gcc \
-            go build -trimpath -ldflags "-s -w -H=windowsgui" \
+            go build -trimpath -ldflags "-s -w -H=windowsgui -extldflags=-static" \
             -o dist/phoenix-installer-gui-windows-amd64.exe ./cmd/gui
       - uses: actions/upload-artifact@v4
         with:
@@ -148,17 +158,16 @@ jobs:
           if-no-files-found: error
 
   publish:
+    # Publish the CLI as soon as it is built. GUI assets are added by a
+    # follow-up release once every desktop runner is green.
     needs:
       - build-cli
-      - build-gui-linux
-      - build-gui-macos
-      - build-gui-windows
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
+          name: cli
           path: dist
-          merge-multiple: true
       - name: Checksums
         working-directory: dist
         run: |
