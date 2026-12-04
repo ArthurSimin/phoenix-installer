@@ -92,7 +92,7 @@ if [ "$gui" = 1 ]; then
 fi
 
 case " $* " in
-   *" --version "* | *" --help "* | *" --install "* | *" --install-phoenix "* | *" --install-sunbird "* | *" --launch "* | *" --repair "* | *" --uninstall "* | *" --yes "*)
+   *" --version "* | *" --help "* | *" --install "* | *" --install-phoenix "* | *" --install-sunbird "* | *" --launch "* | *" --repair "* | *" --uninstall "* | *" --opengl "* | *" --set-opengl "* | *" --unset-opengl "* | *" --yes "*)
       exec "$bin" "$@"
       ;;
 esac
