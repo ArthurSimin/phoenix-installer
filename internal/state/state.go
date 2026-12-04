@@ -14,6 +14,7 @@ type State struct {
 	PhoenixVersion string `json:"phoenix_version,omitempty"`
 	SunbirdPath    string `json:"sunbird_path,omitempty"`
 	Source         string `json:"source,omitempty"`
+	Renderer       string `json:"renderer,omitempty"`
 }
 
 // Dir is the per-user installer directory.

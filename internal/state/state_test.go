@@ -22,6 +22,20 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 	}
 }
 
+func TestRendererRoundTrip(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	if err := Save(State{PhoenixPath: "/x", Renderer: "opengl"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Renderer != "opengl" {
+		t.Fatalf("Renderer = %q", got.Renderer)
+	}
+}
+
 func TestLoadMissingIsEmpty(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	out, err := Load()
