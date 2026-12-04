@@ -7,6 +7,12 @@ set -eu
 
 base=${PHOENIX_INSTALLER_BASE:-https://github.com/ArthurSimin/phoenix-installer/releases/latest/download}
 
+gui=0
+if [ "${1:-}" = "--gui" ]; then
+   gui=1
+   shift
+fi
+
 case "$(uname -s)" in
    Linux) os=linux ;;
    Darwin) os=darwin ;;
@@ -26,6 +32,9 @@ case "$(uname -m)" in
 esac
 
 asset="phoenix-installer-$os-$arch"
+if [ "$gui" = 1 ]; then
+   asset="phoenix-installer-gui-$os-$arch"
+fi
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/phoenix-installer.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT INT TERM
 
@@ -41,18 +50,26 @@ fetch() {
 }
 
 raw="${PHOENIX_INSTALLER_RAW:-https://raw.githubusercontent.com/ArthurSimin/phoenix-installer/main/bin}"
-fetched=
-for src in "$base" "$raw"; do
-   echo "Downloading $asset..."
-   if fetch "$src/$asset" "$tmp/$asset" && fetch "$src/checksums.txt" "$tmp/checksums.txt"; then
-      fetched=1
-      break
+try_sources() {
+   for src in "$base" "$raw"; do
+      echo "Downloading $asset..."
+      if fetch "$src/$asset" "$tmp/$asset" && fetch "$src/checksums.txt" "$tmp/checksums.txt"; then
+         return 0
+      fi
+      rm -f "$tmp/$asset" "$tmp/checksums.txt"
+   done
+   return 1
+}
+if ! try_sources; then
+   if [ "$gui" = 1 ]; then
+      echo "phoenix-installer: no GUI build available for $os/$arch; using the terminal installer." >&2
+      gui=0
+      asset="phoenix-installer-$os-$arch"
+      try_sources || { echo "phoenix-installer: could not download $asset" >&2; exit 1; }
+   else
+      echo "phoenix-installer: could not download $asset from $base or $raw" >&2
+      exit 1
    fi
-   rm -f "$tmp/$asset" "$tmp/checksums.txt"
-done
-if [ -z "$fetched" ]; then
-   echo "phoenix-installer: could not download $asset from $base or $raw" >&2
-   exit 1
 fi
 
 expected=$(sed -n "s/^\([a-f0-9]\{64\}\)  $asset$/\1/p" "$tmp/checksums.txt")
@@ -73,8 +90,15 @@ fi
 dir="${XDG_DATA_HOME:-$HOME/.local/share}/phoenix-installer"
 mkdir -p "$dir"
 bin="$dir/phoenix-installer"
+if [ "$gui" = 1 ]; then
+   bin="$dir/phoenix-installer-gui"
+fi
 cp "$tmp/$asset" "$bin"
 chmod 755 "$bin"
+
+if [ "$gui" = 1 ]; then
+   exec "$bin" "$@"
+fi
 
 case " $* " in
    *" --version "* | *" --help "* | *" --install "* | *" --install-phoenix "* | *" --install-sunbird "* | *" --launch "* | *" --repair "* | *" --uninstall "* | *" --yes "*)

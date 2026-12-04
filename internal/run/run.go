@@ -25,6 +25,7 @@ type Options struct {
 	ManualURL      string
 	ManualSHA256   string
 	PhoenixVersion string
+	Build          *model.Build
 	Insecure       bool
 	PhoenixDir     string
 	AppImagePath   string
@@ -60,15 +61,23 @@ func InstallPhoenix(ctx context.Context, opts Options) (Result, error) {
 	if opts.Resolver == nil {
 		opts.Resolver = source.New()
 	}
-	opts.Resolver.AllowNewer = opts.ForceNewer
+	localResolver := *opts.Resolver
+	localResolver.AllowNewer = opts.ForceNewer
+	opts.Resolver = &localResolver
 	out := opts.Out
 	if out == nil {
 		out = os.Stdout
 	}
 
-	build, err := choose(ctx, opts)
-	if err != nil {
-		return Result{}, err
+	var build model.Build
+	if opts.Build != nil {
+		build = *opts.Build
+	} else {
+		chosen, err := choose(ctx, opts)
+		if err != nil {
+			return Result{}, err
+		}
+		build = chosen
 	}
 	if build.Version == "" && opts.PhoenixVersion != "" {
 		build.Version = opts.PhoenixVersion

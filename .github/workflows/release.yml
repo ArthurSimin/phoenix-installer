@@ -9,6 +9,14 @@ on:
 permissions:
   contents: write
 
+env:
+  GUI_DEPS: >-
+    libgl1-mesa-dev
+    xorg-dev
+    libwayland-dev
+    libxkbcommon-dev
+    libxkbcommon-x11-dev
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -18,9 +26,13 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - run: go test ./...
+      - name: Install GUI build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y $GUI_DEPS
+      - run: CGO_ENABLED=1 go test ./...
 
-  build:
+  build-cli:
     needs: test
     runs-on: ubuntu-latest
     steps:
@@ -29,7 +41,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Build all desktop targets
+      - name: Build all CLI targets
         run: |
           set -eu
           mkdir -p dist
@@ -43,8 +55,117 @@ jobs:
               go build -trimpath -ldflags "-s -w -X main.version=${GITHUB_REF_NAME:-dev}" \
               -o "$out" .
           done
-          (cd dist && sha256sum * > checksums.txt)
-          cat dist/checksums.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli
+          path: dist/*
+          if-no-files-found: error
+
+  build-gui-linux:
+    needs: test
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Install GUI build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y $GUI_DEPS
+      - name: Build Linux GUI
+        run: |
+          set -eu
+          mkdir -p dist
+          CGO_ENABLED=1 GOOS=linux GOARCH=amd64 \
+            go build -trimpath -ldflags "-s -w" \
+            -o dist/phoenix-installer-gui-linux-amd64 ./cmd/gui
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gui-linux-amd64
+          path: dist/*
+          if-no-files-found: error
+
+  build-gui-macos:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-13
+            arch: amd64
+          - runner: macos-14
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Build macOS GUI
+        run: |
+          set -eu
+          mkdir -p dist
+          CGO_ENABLED=1 GOOS=darwin GOARCH=${{ matrix.arch }} \
+            go build -trimpath -ldflags "-s -w" \
+            -o dist/phoenix-installer-gui-darwin-${{ matrix.arch }} ./cmd/gui
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gui-darwin-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+
+  build-gui-windows:
+    needs: test
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            make
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Build Windows GUI
+        run: |
+          set -eu
+          mkdir -p dist
+          CGO_ENABLED=1 GOOS=windows GOARCH=amd64 CC=gcc \
+            go build -trimpath -ldflags "-s -w -H=windowsgui" \
+            -o dist/phoenix-installer-gui-windows-amd64.exe ./cmd/gui
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gui-windows-amd64
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    needs:
+      - build-cli
+      - build-gui-linux
+      - build-gui-macos
+      - build-gui-windows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: |
+          sha256sum * > checksums.txt
+          cat checksums.txt
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2

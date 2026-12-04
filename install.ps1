@@ -26,7 +26,14 @@ $arch = if ($env:PROCESSOR_ARCHITEW6432 -eq 'ARM64' -or $env:PROCESSOR_ARCHITECT
     'amd64'
 }
 
-$asset = "phoenix-installer-windows-$arch.exe"
+# Set PHOENIX_INSTALLER_GUI=1 (or pass --gui) for the windowed installer.
+# The GUI is published for x64 only; Windows on ARM runs it under emulation.
+$gui = ($env:PHOENIX_INSTALLER_GUI -eq '1') -or ($args -contains '--gui')
+$asset = if ($gui) {
+    'phoenix-installer-gui-windows-amd64.exe'
+} else {
+    "phoenix-installer-windows-$arch.exe"
+}
 $tmp = Join-Path $env:TEMP ("phoenix-installer-" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $tmp | Out-Null
 
@@ -62,26 +69,37 @@ function Get-File([string]$Url, [string]$Out) {
     }
 }
 
-try {
+function Try-Asset([string]$Name) {
     # If the release host is blocked (common on some networks), the same
     # binaries and checksums are committed under bin/ and served by raw.
     $rawBase = 'https://raw.githubusercontent.com/ArthurSimin/phoenix-installer/main/bin'
-    $downloaded = $false
     foreach ($src in @($base, $rawBase)) {
         try {
-            Write-Host "Downloading $asset..."
-            Get-File "$src/$asset" (Join-Path $tmp $asset)
+            Write-Host "Downloading $Name..."
+            Get-File "$src/$Name" (Join-Path $tmp $Name)
             Get-File "$src/checksums.txt" (Join-Path $tmp 'checksums.txt')
-            $downloaded = $true
-            break
+            return $true
         } catch {
             Write-Warning "Download from $src failed: $($_.Exception.Message)"
-            Remove-Item (Join-Path $tmp $asset) -ErrorAction SilentlyContinue
+            Remove-Item (Join-Path $tmp $Name) -ErrorAction SilentlyContinue
             Remove-Item (Join-Path $tmp 'checksums.txt') -ErrorAction SilentlyContinue
         }
     }
-    if (-not $downloaded) {
-        throw "Could not download $asset. Open $base/$asset in a browser and run it manually."
+    return $false
+}
+
+try {
+    if (-not (Try-Asset $asset)) {
+        if ($gui) {
+            Write-Warning 'No GUI build available; using the terminal installer.'
+            $gui = $false
+            $asset = "phoenix-installer-windows-$arch.exe"
+            if (-not (Try-Asset $asset)) {
+                throw "Could not download $asset. Open $base/$asset in a browser and run it manually."
+            }
+        } else {
+            throw "Could not download $asset. Open $base/$asset in a browser and run it manually."
+        }
     }
 
     $line = Select-String -Path (Join-Path $tmp 'checksums.txt') -Pattern "  $([regex]::Escape($asset))$"
@@ -96,8 +114,19 @@ try {
 
     $dir = Join-Path $env:LOCALAPPDATA 'phoenix-installer'
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
-    $bin = Join-Path $dir 'phoenix-installer.exe'
+    $binName = if ($gui) { 'phoenix-installer-gui.exe' } else { 'phoenix-installer.exe' }
+    $bin = Join-Path $dir $binName
     Copy-Item (Join-Path $tmp $asset) $bin -Force
+
+    if ($gui) {
+        $guiArgs = @($args | Where-Object { $_ -ne '--gui' })
+        if ($guiArgs.Count -gt 0) {
+            Start-Process -FilePath $bin -ArgumentList $guiArgs | Out-Null
+        } else {
+            Start-Process -FilePath $bin | Out-Null
+        }
+        exit 0
+    }
 
     & $bin @args
     exit $LASTEXITCODE

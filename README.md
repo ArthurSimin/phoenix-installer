@@ -28,6 +28,26 @@ irm https://raw.githubusercontent.com/ArthurSimin/phoenix-installer/main/install
 
 Each command downloads the right binary, checks its SHA-256, installs it under your user account, and opens the same arrow-key menu as [Equilotl](https://github.com/Equicord/Equilotl). No admin rights. If GitHub's release host is unreachable, the scripts fall back to the same binaries committed under `bin/`.
 
+## Desktop app
+
+There is also a native window with the same actions, for people who would rather not use a terminal.
+
+![Phoenix Installer window](docs/gui.png)
+
+```sh
+# Linux
+curl -fsSL https://raw.githubusercontent.com/ArthurSimin/phoenix-installer/main/install.sh | sh -s -- --gui
+# macOS
+curl -fsSL https://raw.githubusercontent.com/ArthurSimin/phoenix-installer/main/install-macos.sh | sh -s -- --gui
+```
+
+```powershell
+$env:PHOENIX_INSTALLER_GUI=1
+irm https://raw.githubusercontent.com/ArthurSimin/phoenix-installer/main/install.ps1 | iex
+```
+
+GUI builds ship for Linux x64, Windows x64, and macOS on Intel and Apple Silicon. On other architectures the script falls back to the terminal installer. The window keeps the same source picker, conservative build defaults, progress, and log as the CLI.
+
 ## Menu
 
 ```
