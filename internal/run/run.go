@@ -15,6 +15,7 @@ import (
 	"github.com/ArthurSimin/phoenix-installer/internal/source"
 	"github.com/ArthurSimin/phoenix-installer/internal/state"
 	"github.com/ArthurSimin/phoenix-installer/internal/sunbird"
+	"github.com/ArthurSimin/phoenix-installer/internal/tmpdir"
 )
 
 // Options is the whole configuration for one action.
@@ -101,7 +102,7 @@ func InstallPhoenix(ctx context.Context, opts Options) (Result, error) {
 	workDir := opts.WorkDir
 	cleanup := false
 	if workDir == "" {
-		dir, err := os.MkdirTemp("", "phoenix-installer-")
+		dir, err := tmpdir.New("phoenix-installer-")
 		if err != nil {
 			return Result{}, err
 		}

@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/ArthurSimin/phoenix-installer/internal/model"
+	"github.com/ArthurSimin/phoenix-installer/internal/tmpdir"
 )
 
 // Options describes one install.
@@ -37,7 +38,7 @@ func Install(ctx context.Context, opts Options) (Result, error) {
 		return Result{}, errors.New("artifact is a directory")
 	}
 	if opts.WorkDir == "" {
-		dir, err := os.MkdirTemp("", "phoenix-install-")
+		dir, err := tmpdir.New("phoenix-install-")
 		if err != nil {
 			return Result{}, err
 		}

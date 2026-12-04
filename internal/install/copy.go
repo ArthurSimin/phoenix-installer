@@ -1,10 +1,12 @@
 package install
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"syscall"
 )
 
 func copyFile(src, dst string, mode os.FileMode) error {
@@ -15,17 +17,27 @@ func copyFile(src, dst string, mode os.FileMode) error {
 	defer in.Close()
 
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return err
+		return diskHint(err)
 	}
 	out, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, mode&0o777)
 	if err != nil {
-		return err
+		return diskHint(err)
 	}
 	if _, err := io.Copy(out, in); err != nil {
 		out.Close()
-		return err
+		return diskHint(err)
 	}
-	return out.Close()
+	return diskHint(out.Close())
+}
+
+// diskHint names the likely cause when a copy runs out of disk space, since
+// the raw syscall error ("copy_file_range: no space left on device") does not
+// say what to do about it.
+func diskHint(err error) error {
+	if err != nil && errors.Is(err, syscall.ENOSPC) {
+		return fmt.Errorf("%w: the temporary disk is full; set PHOENIX_INSTALLER_TMP to a folder with more space", err)
+	}
+	return err
 }
 
 // copyTree copies files, directories and symlinks, preserving modes.

@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/ArthurSimin/phoenix-installer/internal/model"
+	"github.com/ArthurSimin/phoenix-installer/internal/tmpdir"
 	"github.com/andybalholm/brotli"
 )
 
@@ -217,7 +218,7 @@ func SniffAppImageVersion(appImage string) (string, error) {
 	if _, err := os.Stat(appImage); err != nil {
 		return "", err
 	}
-	tmp, err := os.MkdirTemp("", "phoenix-sniff-")
+	tmp, err := tmpdir.New("phoenix-sniff-")
 	if err != nil {
 		return "", err
 	}

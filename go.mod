@@ -8,6 +8,7 @@ require (
 	github.com/andybalholm/brotli v1.3.0
 	github.com/charmbracelet/bubbletea v1.3.11
 	github.com/charmbracelet/lipgloss v1.1.1
+	golang.org/x/sys v0.36.0
 )
 
 require (
@@ -36,7 +37,6 @@ require (
 	golang.design/x/hotkey v0.4.1 // indirect
 	golang.design/x/mainthread v0.3.0 // indirect
 	golang.org/x/image v0.41.0 // indirect
-	golang.org/x/sys v0.36.0 // indirect
 	golang.org/x/text v0.37.0 // indirect
 	gopkg.in/eapache/queue.v1 v1.1.0 // indirect
 )

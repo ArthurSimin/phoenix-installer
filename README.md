@@ -114,6 +114,10 @@ curl -fsSL https://assets.sunbird.tools/plugins/sunbird-linux.sh | sh -s -- --un
 
 On Windows run `%LOCALAPPDATA%\Sunbird\sunbird.exe --uninstall`. Phoenix's own folder is removed by the menu.
 
+## Temporary space
+
+Unpacking Phoenix needs roughly 3 GB free. The installer uses `/tmp` only when it has room; otherwise it falls back to `~/.cache/phoenix-installer`, then `~/.phoenix-installer`. Set `PHOENIX_INSTALLER_TMP=/path/with/space` to choose a location, or `PHOENIX_INSTALLER_MIN_FREE=<bytes>` to change the free-space threshold.
+
 ## Notes
 
 - SmartScreen and Gatekeeper will warn about unsigned binaries.
