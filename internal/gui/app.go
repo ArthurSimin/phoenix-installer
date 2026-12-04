@@ -12,6 +12,7 @@ import (
 	"math"
 	"net/url"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -77,8 +78,6 @@ type App struct {
 
 	// Window chrome.
 	maximized bool
-	savedPos  [2]int
-	savedSize [2]int
 	dragging  bool
 	lastMouse [2]int
 
@@ -111,15 +110,18 @@ func Run(opts Options) error {
 	}
 	app.reloadState()
 
-	flags := giu.MasterWindowFlagsNotResizable
+	flags := giu.MasterWindowFlags(0)
 	if !app.wayland {
-		glfwbackend.ForceX11()
+		if runtime.GOOS == "linux" {
+			glfwbackend.ForceX11()
+		}
 		flags |= giu.MasterWindowFlagsFrameless
 	}
 	if os.Getenv("PHOENIX_GUI_FLOATING") != "" {
 		flags |= giu.MasterWindowFlagsFloating
 	}
 	window := giu.NewMasterWindow("Phoenix Installer", 1180, 840, flags)
+	window.SetSizeLimits(980, 840, 1600, 1200)
 	app.win = window
 
 	img, decodeErr := png.Decode(bytes.NewReader(iconPNG))
@@ -362,7 +364,7 @@ func (a *App) drawTitleBar() {
 		if clicked {
 			switch i {
 			case 0:
-				// GLFW iconify is not exposed; the taskbar still minimizes.
+				minimizeWindow()
 			case 1:
 				a.toggleMaximize()
 			case 2:
@@ -375,19 +377,12 @@ func (a *App) drawTitleBar() {
 }
 
 func (a *App) toggleMaximize() {
-	if a.maximized {
-		a.win.SetPos(a.savedPos[0], a.savedPos[1])
-		a.win.SetSize(a.savedSize[0], a.savedSize[1])
+	if isWindowMaximized() {
+		restoreWindow()
 		a.maximized = false
 		return
 	}
-	x, y := a.win.GetPos()
-	w, h := a.win.GetSize()
-	a.savedPos = [2]int{x, y}
-	a.savedSize = [2]int{w, h}
-	d := imgui.CurrentIO().DisplaySize()
-	a.win.SetPos(0, 0)
-	a.win.SetSize(int(d.X), int(d.Y))
+	maximizeWindow()
 	a.maximized = true
 }
 
