@@ -107,6 +107,20 @@ If `--set-opengl` cannot find an existing Phoenix (for example the installer's s
 
 While the mode is on, GPU video encode/decode can fall back to software. The OpenGL backend still needs a working driver (OpenGL 3.1+ or GLES 3.0). Windows and macOS use D3D and Metal, so the option is Linux-only.
 
+## Troubleshooting (Q&A)
+
+**What if the gate appears ("This app isn't available for your account")?**
+
+You might have launched Phoenix through the normal app instead of Sunbird. Launch it through Sunbird instead of normal Phoenix. If you already launched it through Sunbird, you may be hitting a Sunbird glitch — update and relaunch Sunbird.
+
+**What's the Discord of the owner of this repo?**
+
+`arthursimon900`
+
+**Phoenix crashes or shows a black window and my PC has no Vulkan.**
+
+Use OpenGL mode (see above): install with `--opengl`, or run `--set-opengl` on an existing install.
+
 ## Archive
 
 If Discord's CDN or Sunbird's site disappears, this repo keeps the six desktop `.distro` files for **2498** and **2.0.2** in the `phoenix-2498` and `phoenix-2.0.2` releases, with checksums. The resolver uses the 2498 archive automatically.
