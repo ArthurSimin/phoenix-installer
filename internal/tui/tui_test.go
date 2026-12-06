@@ -8,6 +8,7 @@ import (
 
 	"github.com/ArthurSimin/phoenix-installer/internal/model"
 	"github.com/ArthurSimin/phoenix-installer/internal/run"
+	"github.com/ArthurSimin/phoenix-installer/internal/state"
 )
 
 func TestMenuMovesAndConfirms(t *testing.T) {
@@ -135,6 +136,27 @@ func TestMenuShowsOpenGLState(t *testing.T) {
 	m := Model{renderer: "opengl"}
 	if got := m.menuLabel(ToggleOpenGL); got != "Use default renderer" {
 		t.Fatalf("label = %q", got)
+	}
+}
+
+func TestStatusLineTracksAncientSwitches(t *testing.T) {
+	s := state.State{
+		PhoenixPath:    "/x/phoenix",
+		PhoenixVersion: "0.1.0.2498",
+		SunbirdPath:    "/x/sunbird",
+		SoftwareGL:     true,
+	}
+	got := statusLine(s)
+	for _, want := range []string{"0.1.0.2498", "Sunbird ready", "CPU rendering"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("status %q is missing %q", got, want)
+		}
+	}
+	s.SoftwareGL = false
+	s.ForceX11 = true
+	got = statusLine(s)
+	if strings.Contains(got, "CPU rendering") || !strings.Contains(got, "X11") {
+		t.Fatalf("status did not switch to X11: %q", got)
 	}
 }
 

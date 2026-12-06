@@ -36,7 +36,7 @@ const (
 	Quit
 )
 
-func menuChoices(model.OS) []Choice {
+func menuChoices(_ model.OS) []Choice {
 	return []Choice{
 		InstallAll, InstallPhoenix, InstallSunbird, Launch, AncientPCs,
 		Repair, Uninstall, FAQ, Help, Quit,
@@ -146,6 +146,34 @@ var (
 	bold  = lipgloss.NewStyle().Bold(true)
 )
 
+// statusLine describes the saved install and its active compatibility
+// switches, so the header can be rebuilt after a toggle.
+func statusLine(s state.State) string {
+	if s.PhoenixPath == "" {
+		return "Phoenix: not installed"
+	}
+	status := "Phoenix: installed"
+	if s.PhoenixVersion != "" {
+		status = "Phoenix " + s.PhoenixVersion
+	}
+	if s.SunbirdPath != "" {
+		status += "  •  Sunbird ready"
+	}
+	if s.Renderer == "opengl" {
+		status += "  •  OpenGL"
+	}
+	if s.NoHardwareVideo {
+		status += "  •  software video"
+	}
+	if s.SoftwareGL {
+		status += "  •  CPU rendering"
+	}
+	if s.ForceX11 {
+		status += "  •  X11"
+	}
+	return status
+}
+
 // NewModel builds the first screen.
 func NewModel(opts Options) Model {
 	status := "Phoenix: not installed"
@@ -154,31 +182,11 @@ func NewModel(opts Options) Model {
 	softwareGL := false
 	forceX11 := false
 	if s, err := state.Load(); err == nil {
+		status = statusLine(s)
 		renderer = s.Renderer
 		noHWVideo = s.NoHardwareVideo
 		softwareGL = s.SoftwareGL
 		forceX11 = s.ForceX11
-		if s.PhoenixPath != "" {
-			status = "Phoenix: installed"
-			if s.PhoenixVersion != "" {
-				status = "Phoenix " + s.PhoenixVersion
-			}
-			if s.SunbirdPath != "" {
-				status += "  •  Sunbird ready"
-			}
-			if s.Renderer == "opengl" {
-				status += "  •  OpenGL"
-			}
-			if s.NoHardwareVideo {
-				status += "  •  software video"
-			}
-			if s.SoftwareGL {
-				status += "  •  CPU rendering"
-			}
-			if s.ForceX11 {
-				status += "  •  X11"
-			}
-		}
 	}
 	if opts.Run.Resolver == nil {
 		opts.Run.Resolver = source.New()
@@ -226,6 +234,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case doneMsg:
 		m.screen = screenDone
 		if s, err := state.Load(); err == nil {
+			m.status = statusLine(s)
 			m.renderer = s.Renderer
 			m.noHWVideo = s.NoHardwareVideo
 			m.softwareGL = s.SoftwareGL

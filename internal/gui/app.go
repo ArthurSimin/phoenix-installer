@@ -655,14 +655,12 @@ func (a *App) renderSourceSection(sources []model.Build, loading bool, loadErr e
 			compatRow{"X11 hardware acceleration", compat.For(model.Windows, compat.ForceX11)},
 		)...)
 		rows = append(rows, fontRegular(13).style().SetColor(giu.StyleColorText, ThemeGrey0).
-			To(giu.Label("OpenGL mode and the hardware-video workaround are Linux-only; Windows Phoenix uses DirectX.").Wrapped(true)))
+			To(giu.Label("OpenGL and hardware-video options are also Linux-only.").Wrapped(true)))
 	case model.Darwin:
 		rows = append(rows, compatRows(
 			compatRow{"Software rendering", compat.For(model.Darwin, compat.SoftwareGL)},
 			compatRow{"X11 hardware acceleration", compat.For(model.Darwin, compat.ForceX11)},
 		)...)
-		rows = append(rows, fontRegular(13).style().SetColor(giu.StyleColorText, ThemeGrey0).
-			To(giu.Label("Phoenix requires Metal on macOS; there is no software renderer.").Wrapped(true)))
 	}
 
 	return a.autoCard("source-card", ThemeBgCurrentWord, ThemeBg3, dim(18), dim(14), dim(260), rows...)

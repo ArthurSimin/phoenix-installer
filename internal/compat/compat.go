@@ -63,18 +63,18 @@ func For(os model.OS, option Option) Status {
 		case model.Linux:
 			return Status{Available, "Force Mesa llvmpipe: CPU drawing, very slow, but it opens on GPUs that cannot make a surface."}
 		case model.Windows:
-			return Status{Automatic, "Automatic: Phoenix uses WARP (Microsoft Basic Render Driver) when no Direct3D 11 GPU is available. Windows has no supported force-WARP switch."}
+			return Status{Automatic, "Phoenix uses WARP when no Direct3D 11 GPU is available."}
 		case model.Darwin:
-			return Status{Unavailable, "Phoenix requires Metal on macOS; there is no software renderer to force."}
+			return Status{Unavailable, "Phoenix requires Metal on macOS; there is no software renderer."}
 		}
 	case ForceX11:
 		switch os {
 		case model.Linux:
 			return Status{Available, "Hide Wayland so Phoenix runs through XWayland/X11, which some old GPUs need for a hardware-accelerated surface."}
 		case model.Windows:
-			return Status{Unavailable, "X11 is a Linux display protocol; Windows Phoenix already uses DirectX hardware acceleration."}
+			return Status{Unavailable, "X11 is Linux-only; Windows Phoenix uses DirectX."}
 		case model.Darwin:
-			return Status{Unavailable, "X11 is a Linux display protocol; macOS Phoenix already uses Metal hardware acceleration."}
+			return Status{Unavailable, "X11 is Linux-only; macOS Phoenix uses Metal."}
 		}
 	}
 	return Status{Unavailable, "This compatibility option is not available on this platform."}

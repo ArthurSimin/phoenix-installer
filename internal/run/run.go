@@ -106,8 +106,9 @@ func InstallPhoenix(ctx context.Context, opts Options) (Result, error) {
 		}
 	}
 
-	s, _ := state.Load()
-	if err := applyCompatOptions(opts.Platform, opts, out, &s); err != nil {
+	// Reject unsupported switches before the download, but reload state after
+	// it so a setting another process changed meanwhile is not overwritten.
+	if err := validateCompatOptions(opts.Platform, opts); err != nil {
 		return Result{}, err
 	}
 
@@ -116,6 +117,10 @@ func InstallPhoenix(ctx context.Context, opts Options) (Result, error) {
 		return Result{}, err
 	}
 
+	s, _ := state.Load()
+	if err := applyCompatOptions(opts.Platform, opts, out, &s); err != nil {
+		return Result{}, err
+	}
 	s.PhoenixPath = installed.PhoenixPath
 	s.PhoenixVersion = installed.PhoenixVersion
 	s.Source = build.Origin
@@ -299,19 +304,14 @@ func fileExists(path string) bool {
 	return err == nil && !info.IsDir()
 }
 
-// applyCompatOptions records the compatibility switches requested for an
-// install. Options the platform cannot honor are errors; Windows software
-// rendering is automatic, so it explains that instead of changing state.
-func applyCompatOptions(p model.Platform, opts Options, out io.Writer, s *state.State) error {
-	if opts.SoftwareGL && opts.ForceX11 {
-		return errors.New("software rendering and X11 are alternatives; choose one")
-	}
-	type change struct {
-		option compat.Option
-		on     bool
-		set    func(*state.State)
-	}
-	changes := []change{
+type compatChange struct {
+	option compat.Option
+	on     bool
+	set    func(*state.State)
+}
+
+func compatChanges(opts Options) []compatChange {
+	return []compatChange{
 		{compat.OpenGL, opts.OpenGL, func(s *state.State) { s.Renderer = "opengl" }},
 		{compat.HardwareVideo, opts.NoHardwareVideo, func(s *state.State) { s.NoHardwareVideo = true }},
 		{compat.SoftwareGL, opts.SoftwareGL, func(s *state.State) {
@@ -323,7 +323,33 @@ func applyCompatOptions(p model.Platform, opts Options, out io.Writer, s *state.
 			s.SoftwareGL = false
 		}},
 	}
-	for _, c := range changes {
+}
+
+// validateCompatOptions rejects switches this platform cannot honor before an
+// install downloads anything.
+func validateCompatOptions(p model.Platform, opts Options) error {
+	if opts.SoftwareGL && opts.ForceX11 {
+		return errors.New("software rendering and X11 are alternatives; choose one")
+	}
+	for _, c := range compatChanges(opts) {
+		if !c.on {
+			continue
+		}
+		if st := compat.For(p.OS, c.option); st.Availability == compat.Unavailable {
+			return errors.New(st.Note)
+		}
+	}
+	return nil
+}
+
+// applyCompatOptions records the compatibility switches requested for an
+// install. Options the platform cannot honor are errors; Windows software
+// rendering is automatic, so it explains that instead of changing state.
+func applyCompatOptions(p model.Platform, opts Options, out io.Writer, s *state.State) error {
+	if err := validateCompatOptions(p, opts); err != nil {
+		return err
+	}
+	for _, c := range compatChanges(opts) {
 		if !c.on {
 			continue
 		}
@@ -333,8 +359,6 @@ func applyCompatOptions(p model.Platform, opts Options, out io.Writer, s *state.
 			c.set(s)
 		case compat.Automatic:
 			fmt.Fprintln(out, st.Note)
-		case compat.Unavailable:
-			return errors.New(st.Note)
 		}
 	}
 	return nil
