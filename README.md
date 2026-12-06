@@ -46,7 +46,7 @@ $env:PHOENIX_INSTALLER_GUI=1
 irm https://raw.githubusercontent.com/ArthurSimin/phoenix-installer/main/install.ps1 | iex
 ```
 
-GUI builds ship for Linux x64, Windows x64, and macOS on Intel and Apple Silicon. On other architectures the script falls back to the terminal installer. The window keeps the same source picker, conservative build defaults, progress, and log as the CLI.
+GUI builds ship for Linux x64 and Windows x64. (macOS GUI builds are blocked on CI runner capacity for now; `--gui` there falls back to the terminal installer.) On other architectures the script falls back to the terminal installer. The window keeps the same source picker, compatibility toggles, progress, and log as the CLI.
 
 ## Menu
 

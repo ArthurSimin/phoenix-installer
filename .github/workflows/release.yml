@@ -158,8 +158,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    # Publish the CLI as soon as it is built. GUI assets are added by a
-    # follow-up release once every desktop runner is green.
+    # Publish the CLI as soon as it is built.
     needs:
       - build-cli
     runs-on: ubuntu-latest
@@ -179,3 +178,37 @@ jobs:
         with:
           files: dist/*
           generate_release_notes: true
+
+  publish-gui:
+    # Add the Linux and Windows GUI builds to the same release. The macOS GUI
+    # jobs are left out until GitHub gives us a working macOS runner.
+    needs:
+      - publish
+      - build-gui-linux
+      - build-gui-windows
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: cli
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: gui-linux-amd64
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: gui-windows-amd64
+          path: dist
+      - name: Checksums
+        working-directory: dist
+        run: |
+          rm -f checksums.txt
+          sha256sum * > checksums.txt
+          cat checksums.txt
+      - name: Add GUI assets to the release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          overwrite_files: true
