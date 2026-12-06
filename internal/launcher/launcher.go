@@ -18,10 +18,27 @@ type Options struct {
 	// NoHardwareVideo forces incoming video off the GPU decode/import path,
 	// which fixes green camera and screen-share frames on some drivers.
 	NoHardwareVideo bool
+	// SoftwareGL forces Mesa's llvmpipe renderer. Very slow, but it opens on
+	// ancient GPUs whose hardware GL cannot configure the display surface.
+	SoftwareGL bool
+	// ForceX11 hides the Wayland display so Phoenix uses XWayland/X11. Some
+	// old Intel GPUs can make an X11 GL surface but not a Wayland one.
+	ForceX11 bool
 }
 
 // Any reports whether at least one switch is on.
-func (o Options) Any() bool { return o.OpenGL || o.NoHardwareVideo }
+func (o Options) Any() bool {
+	return o.OpenGL || o.NoHardwareVideo || o.SoftwareGL || o.ForceX11
+}
+
+// vulkanOff returns the environment that hides Vulkan, indented for a shell
+// block.
+func vulkanOff(indent string) string {
+	return indent + "VK_ICD_FILENAMES=/dev/null\n" +
+		indent + "VK_DRIVER_FILES=/dev/null\n" +
+		indent + "VK_LOADER_DRIVERS_DISABLE='*'\n" +
+		indent + "export VK_ICD_FILENAMES VK_DRIVER_FILES VK_LOADER_DRIVERS_DISABLE\n"
+}
 
 // Applies reports whether the launcher is meaningful on this platform.
 func Applies() bool { return runtime.GOOS == "linux" }
@@ -41,6 +58,9 @@ func Path() string {
 // LegacyPaths are launchers older installer versions wrote. Enable keeps
 // them working by forwarding to the current launcher.
 func LegacyPaths() []string {
+	if !Applies() {
+		return nil
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil
@@ -69,11 +89,25 @@ func Content(real string, o Options) string {
 		"\tprintf 'discord-phoenix-launcher: Phoenix is missing at %s\\n' " + q + " >&2\n" +
 		"\texit 1\n" +
 		"fi\n"
-	if o.OpenGL {
-		script += "VK_ICD_FILENAMES=/dev/null\n" +
-			"VK_DRIVER_FILES=/dev/null\n" +
-			"VK_LOADER_DRIVERS_DISABLE='*'\n" +
-			"export VK_ICD_FILENAMES VK_DRIVER_FILES VK_LOADER_DRIVERS_DISABLE\n"
+	if o.OpenGL || o.SoftwareGL {
+		script += vulkanOff("")
+	}
+	if o.ForceX11 {
+		// Forcing X11 without an X server would only hide a working Wayland
+		// setup, so the whole block waits for DISPLAY.
+		script += "if [ -n \"$DISPLAY\" ]; then\n"
+		if !o.OpenGL && !o.SoftwareGL {
+			script += vulkanOff("\t")
+		}
+		script += "\tunset WAYLAND_DISPLAY\n" +
+			"\tWINIT_UNIX_BACKEND=x11\n" +
+			"\tGDK_BACKEND=x11\n" +
+			"\texport WINIT_UNIX_BACKEND GDK_BACKEND\n" +
+			"fi\n"
+	}
+	if o.SoftwareGL {
+		script += "LIBGL_ALWAYS_SOFTWARE=1\n" +
+			"export LIBGL_ALWAYS_SOFTWARE\n"
 	}
 	if o.NoHardwareVideo {
 		script += "DISCORD_DESKTOP_VIDEO_FORCE_UNSUPPORTED=1\n" +

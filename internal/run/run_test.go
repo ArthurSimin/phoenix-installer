@@ -30,6 +30,12 @@ func TestLaunchPathFor(t *testing.T) {
 	if got := launchPathFor(state.State{PhoenixPath: real, NoHardwareVideo: true}); got != launcher.Path() {
 		t.Fatalf("no-hw-video = %q", got)
 	}
+	if got := launchPathFor(state.State{PhoenixPath: real, SoftwareGL: true}); got != launcher.Path() {
+		t.Fatalf("software-gl = %q", got)
+	}
+	if got := launchPathFor(state.State{PhoenixPath: real, ForceX11: true}); got != launcher.Path() {
+		t.Fatalf("force-x11 = %q", got)
+	}
 }
 
 func resolverWithDeadManifest() *source.Resolver {
@@ -152,6 +158,115 @@ func TestSetHardwareVideoTogglesState(t *testing.T) {
 	got, _ = state.Load()
 	if got.NoHardwareVideo || launcher.Enabled() {
 		t.Fatalf("after on: state=%v enabled=%v", got.NoHardwareVideo, launcher.Enabled())
+	}
+}
+
+func TestAncientTogglesAreMutuallyExclusive(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	real := filepath.Join(t.TempDir(), "phoenix.appimage")
+	if err := os.WriteFile(real, []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.Save(state.State{PhoenixPath: real, PhoenixVersion: "0.1.0.2498"}); err != nil {
+		t.Fatal(err)
+	}
+	opts := Options{
+		Platform: model.Platform{OS: model.Linux, Arch: "x64"},
+		Out:      io.Discard,
+	}
+
+	if _, err := SetSoftwareGL(context.Background(), opts, true); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := state.Load()
+	if !got.SoftwareGL || got.ForceX11 || !launcher.Enabled() {
+		t.Fatalf("after software on: %+v enabled=%v", got, launcher.Enabled())
+	}
+	body, _ := os.ReadFile(launcher.Path())
+	if !strings.Contains(string(body), "LIBGL_ALWAYS_SOFTWARE=1") {
+		t.Fatalf("launcher missing software rendering:\n%s", body)
+	}
+
+	if _, err := SetForceX11(context.Background(), opts, true); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = state.Load()
+	if got.SoftwareGL || !got.ForceX11 {
+		t.Fatalf("after X11 on: %+v", got)
+	}
+	body, _ = os.ReadFile(launcher.Path())
+	if !strings.Contains(string(body), "WINIT_UNIX_BACKEND=x11") || strings.Contains(string(body), "LIBGL_ALWAYS_SOFTWARE") {
+		t.Fatalf("launcher has the wrong switches:\n%s", body)
+	}
+
+	if _, err := SetForceX11(context.Background(), opts, false); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = state.Load()
+	if got.ForceX11 || launcher.Enabled() {
+		t.Fatalf("after X11 off: %+v enabled=%v", got, launcher.Enabled())
+	}
+}
+
+func TestAncientOptionsOnOtherPlatforms(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	ctx := context.Background()
+
+	windows := Options{Platform: model.Platform{OS: model.Windows, Arch: "x64"}, Out: io.Discard}
+	if _, err := SetSoftwareGL(ctx, windows, true); err != nil {
+		t.Fatalf("Windows software rendering should be automatic, not an error: %v", err)
+	}
+	s, _ := state.Load()
+	if s.SoftwareGL {
+		t.Fatal("Windows automatic rendering should not set the Linux launcher switch")
+	}
+	if _, err := SetOpenGL(ctx, windows, true); err == nil {
+		t.Fatal("OpenGL mode should be rejected on Windows")
+	}
+	if _, err := SetForceX11(ctx, windows, true); err == nil {
+		t.Fatal("X11 should be rejected on Windows")
+	}
+
+	mac := Options{Platform: model.Platform{OS: model.Darwin, Arch: "arm64"}, Out: io.Discard}
+	if _, err := SetSoftwareGL(ctx, mac, true); err == nil {
+		t.Fatal("software rendering should be rejected on macOS")
+	}
+	if _, err := SetForceX11(ctx, mac, true); err == nil {
+		t.Fatal("X11 should be rejected on macOS")
+	}
+}
+
+func TestInstallExplainsAutomaticWindowsRendering(t *testing.T) {
+	var out strings.Builder
+	st := state.State{}
+	err := applyCompatOptions(
+		model.Platform{OS: model.Windows, Arch: "x64"},
+		Options{SoftwareGL: true},
+		&out,
+		&st,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.SoftwareGL {
+		t.Fatal("Windows automatic rendering must not turn on the Linux launcher switch")
+	}
+	if !strings.Contains(out.String(), "WARP") {
+		t.Fatalf("no explanation printed: %q", out.String())
+	}
+}
+
+func TestInstallRejectsBothAncientModes(t *testing.T) {
+	err := applyCompatOptions(
+		model.Platform{OS: model.Linux, Arch: "x64"},
+		Options{SoftwareGL: true, ForceX11: true},
+		io.Discard,
+		&state.State{},
+	)
+	if err == nil {
+		t.Fatal("both software rendering and X11 should be rejected")
 	}
 }
 

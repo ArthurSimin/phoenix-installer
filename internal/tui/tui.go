@@ -23,21 +23,41 @@ const (
 	InstallPhoenix
 	InstallSunbird
 	Launch
+	AncientPCs
 	Repair
 	Uninstall
 	ToggleOpenGL
 	ToggleHWVideo
+	ToggleSoftware
+	ToggleX11
+	Back
 	FAQ
 	Help
 	Quit
 )
 
-func menuChoices(os model.OS) []Choice {
-	items := []Choice{InstallAll, InstallPhoenix, InstallSunbird, Launch, Repair, Uninstall}
-	if os == model.Linux {
-		items = append(items, ToggleOpenGL, ToggleHWVideo)
+func menuChoices(model.OS) []Choice {
+	return []Choice{
+		InstallAll, InstallPhoenix, InstallSunbird, Launch, AncientPCs,
+		Repair, Uninstall, FAQ, Help, Quit,
 	}
-	return append(items, FAQ, Help, Quit)
+}
+
+// ancientChoices is the Ancient PCs submenu. Only Linux has switches the
+// installer can write; other systems get an explanation instead.
+func ancientChoices(os model.OS) []Choice {
+	if os == model.Linux {
+		return []Choice{ToggleSoftware, ToggleX11, ToggleOpenGL, ToggleHWVideo, Back}
+	}
+	return []Choice{Back}
+}
+
+func isAncientChoice(c Choice) bool {
+	switch c {
+	case ToggleSoftware, ToggleX11, ToggleOpenGL, ToggleHWVideo, Back:
+		return true
+	}
+	return false
 }
 
 func choiceLabel(c Choice) string {
@@ -50,14 +70,22 @@ func choiceLabel(c Choice) string {
 		return "Install / Update Sunbird only"
 	case Launch:
 		return "Launch Phoenix through Sunbird"
+	case AncientPCs:
+		return "Ancient PCs (no Vulkan / no hardware acceleration)"
 	case Repair:
 		return "Repair"
 	case Uninstall:
 		return "Uninstall"
 	case ToggleOpenGL:
-		return "Use OpenGL renderer (Linux, no Vulkan)"
+		return "Use OpenGL renderer instead of Vulkan"
 	case ToggleHWVideo:
 		return "Turn hardware video acceleration off (fixes green video)"
+	case ToggleSoftware:
+		return "Software rendering (llvmpipe, very slow)"
+	case ToggleX11:
+		return "Force X11 / XWayland (hardware acceleration)"
+	case Back:
+		return "Back"
 	case FAQ:
 		return "Common problems (Q&A)"
 	case Help:
@@ -87,19 +115,22 @@ const (
 	screenHelp
 	screenFAQ
 	screenConfirm
+	screenAncient
 )
 
 // Model is the Bubble Tea state.
 type Model struct {
-	opts      Options
-	cursor    int
-	choice    Choice
-	screen    screen
-	message   string
-	err       error
-	status    string
-	renderer  string
-	noHWVideo bool
+	opts       Options
+	cursor     int
+	choice     Choice
+	screen     screen
+	message    string
+	err        error
+	status     string
+	renderer   string
+	noHWVideo  bool
+	softwareGL bool
+	forceX11   bool
 }
 
 type doneMsg struct {
@@ -120,9 +151,13 @@ func NewModel(opts Options) Model {
 	status := "Phoenix: not installed"
 	renderer := ""
 	noHWVideo := false
+	softwareGL := false
+	forceX11 := false
 	if s, err := state.Load(); err == nil {
 		renderer = s.Renderer
 		noHWVideo = s.NoHardwareVideo
+		softwareGL = s.SoftwareGL
+		forceX11 = s.ForceX11
 		if s.PhoenixPath != "" {
 			status = "Phoenix: installed"
 			if s.PhoenixVersion != "" {
@@ -137,22 +172,41 @@ func NewModel(opts Options) Model {
 			if s.NoHardwareVideo {
 				status += "  •  software video"
 			}
+			if s.SoftwareGL {
+				status += "  •  CPU rendering"
+			}
+			if s.ForceX11 {
+				status += "  •  X11"
+			}
 		}
 	}
 	if opts.Run.Resolver == nil {
 		opts.Run.Resolver = source.New()
 	}
-	return Model{opts: opts, status: status, renderer: renderer, noHWVideo: noHWVideo}
+	return Model{
+		opts: opts, status: status, renderer: renderer,
+		noHWVideo: noHWVideo, softwareGL: softwareGL, forceX11: forceX11,
+	}
 }
 
 func (m Model) menu() []Choice { return menuChoices(m.opts.Run.Platform.OS) }
 
+func (m Model) ancient() []Choice { return ancientChoices(m.opts.Run.Platform.OS) }
+
 func (m Model) menuLabel(c Choice) string {
-	if c == ToggleOpenGL && m.renderer == "opengl" {
-		return "Use default renderer (Linux)"
-	}
-	if c == ToggleHWVideo && m.noHWVideo {
+	switch {
+	case c == ToggleOpenGL && m.renderer == "opengl":
+		return "Use default renderer"
+	case c == ToggleHWVideo && m.noHWVideo:
 		return "Turn hardware video acceleration on"
+	case c == ToggleSoftware && m.softwareGL:
+		return "Turn software rendering off"
+	case c == ToggleSoftware:
+		return "Software rendering (llvmpipe, very slow)"
+	case c == ToggleX11 && m.forceX11:
+		return "Use Wayland again (X11 off)"
+	case c == ToggleX11:
+		return "Force X11 / XWayland (hardware acceleration)"
 	}
 	return choiceLabel(c)
 }
@@ -174,14 +228,23 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if s, err := state.Load(); err == nil {
 			m.renderer = s.Renderer
 			m.noHWVideo = s.NoHardwareVideo
+			m.softwareGL = s.SoftwareGL
+			m.forceX11 = s.ForceX11
 			// Keep the options a later Repair/Sunbird install copies in sync
 			// with what the user just chose.
 			m.opts.Run.OpenGL = s.Renderer == "opengl"
 			m.opts.Run.NoHardwareVideo = s.NoHardwareVideo
+			m.opts.Run.SoftwareGL = s.SoftwareGL
+			m.opts.Run.ForceX11 = s.ForceX11
 		}
 		if msg.err != nil {
 			m.screen = screenError
 			m.err = msg.err
+			return m, nil
+		}
+		if isAncientChoice(m.choice) {
+			m.message = "Compatibility setting updated."
+			m.screen = screenAncient
 			return m, nil
 		}
 		m.message = fmt.Sprintf("Done: Phoenix %s at %s", msg.result.PhoenixVersion, msg.result.PhoenixPath)
@@ -221,10 +284,47 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.screen = screenFAQ
 					return m, nil
 				}
+				if m.choice == AncientPCs {
+					m.screen = screenAncient
+					m.cursor = 0
+					return m, nil
+				}
 				if m.choice == Uninstall {
 					m.screen = screenConfirm
 					return m, nil
 				}
+				m.screen = screenRunning
+				return m, m.action()
+			}
+		case screenAncient:
+			menu := m.ancient()
+			if m.cursor >= len(menu) {
+				m.cursor = len(menu) - 1
+			}
+			switch msg.String() {
+			case "ctrl+c":
+				return m, tea.Quit
+			case "q", "esc":
+				m.screen = screenMenu
+				m.cursor = 0
+				m.message = ""
+			case "up", "k":
+				if m.cursor > 0 {
+					m.cursor--
+				}
+			case "down", "j":
+				if m.cursor < len(menu)-1 {
+					m.cursor++
+				}
+			case "enter":
+				m.choice = menu[m.cursor]
+				if m.choice == Back {
+					m.screen = screenMenu
+					m.cursor = 0
+					m.message = ""
+					return m, nil
+				}
+				m.message = ""
 				m.screen = screenRunning
 				return m, m.action()
 			}
@@ -279,6 +379,14 @@ func (m Model) action() tea.Cmd {
 			s, _ := state.Load()
 			res, err := run.SetHardwareVideo(ctx, opts, s.NoHardwareVideo)
 			return doneMsg{result: res, err: err}
+		case ToggleSoftware:
+			s, _ := state.Load()
+			res, err := run.SetSoftwareGL(ctx, opts, !s.SoftwareGL)
+			return doneMsg{result: res, err: err}
+		case ToggleX11:
+			s, _ := state.Load()
+			res, err := run.SetForceX11(ctx, opts, !s.ForceX11)
+			return doneMsg{result: res, err: err}
 		}
 		return doneMsg{}
 	}
@@ -295,13 +403,18 @@ func (m Model) View() string {
 		b.WriteString(bold.Render("Common problems (Q&A)") + "\n\n")
 		b.WriteString("Gate says \"This app isn't available for your account\":\n")
 		b.WriteString("launch Sunbird, not Phoenix, from your app menu.\n\n")
-		if m.opts.Run.Platform.OS == model.Linux {
+		switch m.opts.Run.Platform.OS {
+		case model.Linux:
 			b.WriteString("Green camera or screen-share video:\n")
-			b.WriteString("use \"Turn hardware video acceleration off\" above.\n\n")
+			b.WriteString("open Ancient PCs and turn hardware video acceleration off.\n\n")
 			b.WriteString("No Vulkan / crashes on an old GPU:\n")
-			b.WriteString("use \"Use OpenGL renderer\" above.\n\n")
-		} else {
-			b.WriteString("The OpenGL and hardware-video workarounds are Linux-only.\n\n")
+			b.WriteString("open Ancient PCs and try software rendering or X11.\n\n")
+		case model.Windows:
+			b.WriteString("No Vulkan on an old GPU:\n")
+			b.WriteString("Windows Phoenix uses DirectX, and falls back to WARP automatically.\n\n")
+		case model.Darwin:
+			b.WriteString("Old GPU:\n")
+			b.WriteString("Phoenix requires Metal on macOS; there is no software renderer.\n\n")
 		}
 		b.WriteString("Full Q&A: " + troubleshootingURL + "\n\n")
 		b.WriteString(faint.Render("Press Enter to go back.") + "\n")
@@ -312,6 +425,41 @@ func (m Model) View() string {
 		b.WriteString("Sources, best first: Sunbird's pinned manifest, the embedded 2498\n")
 		b.WriteString("pin, this repo's archive, then the redeem mirror.\n\n")
 		b.WriteString(faint.Render("Press Enter to go back.") + "\n")
+	case screenAncient:
+		b.WriteString(bold.Render("Ancient PCs") + "\n\n")
+		switch m.opts.Run.Platform.OS {
+		case model.Linux:
+			b.WriteString("For GPUs from before Vulkan, or that cannot make a hardware surface.\n\n")
+			for i, choice := range m.ancient() {
+				label := m.menuLabel(choice)
+				if i == m.cursor {
+					b.WriteString("  " + cyan.Render("▸") + " " + bold.Render(label) + "\n")
+				} else {
+					b.WriteString("    " + label + "\n")
+				}
+			}
+			b.WriteString("\n" + faint.Render("Software rendering and X11 are alternatives; turning one on turns the other off.") + "\n")
+		case model.Windows:
+			b.WriteString("Software rendering: automatic\n")
+			b.WriteString("  Phoenix uses WARP (Microsoft's CPU renderer) when no Direct3D GPU is usable.\n\n")
+			b.WriteString("Hardware acceleration via X11: not available\n")
+			b.WriteString("  X11 is a Linux display protocol; Windows Phoenix uses DirectX.\n\n")
+			b.WriteString("OpenGL mode: not available\n")
+			b.WriteString("  Windows Phoenix uses DirectX, not Vulkan or OpenGL.\n\n")
+			b.WriteString(faint.Render("Press Enter to go back.") + "\n")
+		case model.Darwin:
+			b.WriteString("Software rendering: not available\n")
+			b.WriteString("  Phoenix requires Metal on macOS; there is no software renderer.\n\n")
+			b.WriteString("Hardware acceleration via X11: not available\n")
+			b.WriteString("  X11 is a Linux display protocol; macOS Phoenix uses Metal.\n\n")
+			b.WriteString(faint.Render("Press Enter or Esc to go back.") + "\n")
+		default:
+			b.WriteString("This platform has no Phoenix build.\n\n")
+			b.WriteString(faint.Render("Press Enter to go back.") + "\n")
+		}
+		if m.message != "" {
+			b.WriteString("\n" + green.Render(m.message) + "\n")
+		}
 	case screenConfirm:
 		b.WriteString(red.Render("This removes Phoenix and Sunbird, not your Discord data.") + "\n\n")
 		b.WriteString("Remove both? " + bold.Render("[y/N]") + "\n")

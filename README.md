@@ -56,13 +56,14 @@ GUI builds ship for Linux x64 and Windows x64. (macOS GUI builds are blocked on 
     Install / Update Phoenix only
     Install / Update Sunbird only
     Launch Phoenix through Sunbird
+    Ancient PCs (no Vulkan / no hardware acceleration)
     Repair
     Uninstall
     View Help
     Quit
 ```
 
-Non-interactive flags: `--install`, `--install-phoenix`, `--install-sunbird`, `--launch`, `--repair`, `--uninstall`, `--source`, `--url`, `--sha256`, `--phoenix-version`, `--allow-outdated`, `--force-newer`, `--opengl`, `--set-opengl`, `--unset-opengl`, `--no-hw-video`, `--disable-hw-video`, `--enable-hw-video`, `--faq`, `--insecure`, `--phoenix-dir`, `--appimage`, `--yes`, `--version`.
+Non-interactive flags: `--install`, `--install-phoenix`, `--install-sunbird`, `--launch`, `--repair`, `--uninstall`, `--source`, `--url`, `--sha256`, `--phoenix-version`, `--allow-outdated`, `--force-newer`, `--opengl`, `--set-opengl`, `--unset-opengl`, `--no-hw-video`, `--disable-hw-video`, `--enable-hw-video`, `--software-render`, `--set-software-render`, `--unset-software-render`, `--force-x11`, `--set-force-x11`, `--unset-force-x11`, `--faq`, `--insecure`, `--phoenix-dir`, `--appimage`, `--yes`, `--version`.
 
 ## Which build it installs
 
@@ -89,6 +90,38 @@ This installer prefers Sunbird's pinned build:
 
 The installer itself lives in `~/.local/share/phoenix-installer`, `%LOCALAPPDATA%\phoenix-installer`, or `~/Library/Application Support/phoenix-installer`. Running the one-liner again updates it.
 
+## Ancient PCs
+
+The installer, the terminal menu and the desktop app all have an **Ancient PCs** section. It is visible on Linux, Windows and macOS, and only offers switches the system can actually honor.
+
+| Workaround | Linux | Windows | macOS |
+| --- | --- | --- | --- |
+| Software rendering | `LIBGL_ALWAYS_SOFTWARE=1` (Mesa llvmpipe) | Automatic: Phoenix falls back to WARP | Not available: Phoenix requires Metal |
+| Hardware acceleration via X11 | Hides Wayland and uses XWayland/X11 | Not available: uses DirectX | Not available: uses Metal |
+| OpenGL instead of Vulkan | Hides Vulkan | Not available: uses DirectX | Not available: uses Metal |
+| Hardware video off | Hides GPU video decode/import | Not wired up yet | Not wired up yet |
+
+On Linux, each option is a checkbox in the menu/GUI and a flag on the command line. Software rendering is the last resort for a GPU whose driver cannot create a surface at all: it draws on the CPU and is very slow. Force X11 is the better first try on old Intel GPUs that work under X11 but not Wayland. Software rendering and X11 are alternatives; turning one on turns the other off. OpenGL mode can be combined with either.
+
+```sh
+# Linux: while installing
+curl -fsSL https://raw.githubusercontent.com/ArthurSimin/phoenix-installer/main/install.sh | sh -s -- --install --software-render
+curl -fsSL https://raw.githubusercontent.com/ArthurSimin/phoenix-installer/main/install.sh | sh -s -- --install --force-x11
+# Linux: on an existing install
+~/.local/share/phoenix-installer/phoenix-installer --set-software-render
+~/.local/share/phoenix-installer/phoenix-installer --unset-software-render
+~/.local/share/phoenix-installer/phoenix-installer --set-force-x11
+~/.local/share/phoenix-installer/phoenix-installer --unset-force-x11
+```
+
+The Linux options all share one compatibility launcher at `~/.local/bin/discord-phoenix-launcher`, and Sunbird points at it. Turning one option off keeps the launcher while another is still on; it is removed (and Sunbird points back at the real Phoenix file) only when every option is off. It is reversible.
+
+If a `--set-*` command cannot find an existing Phoenix (for example the installer's state file was removed), it looks at Sunbird's launcher, `~/AppImages/*.appimage`, and the portable install folder. Pass `--appimage /path/to/phoenix.appimage` to name it explicitly.
+
+**Windows:** there is no supported force-WARP switch. Ancient Windows PCs work because Phoenix automatically switches to WARP (Microsoft's CPU renderer) when it cannot use a Direct3D GPU. Nothing needs to be installed or toggled for that, and the Ancient PCs section says so.
+
+**macOS:** Phoenix requires Metal. There is no software Metal renderer and X11 is not a macOS display protocol, so the section explains that no workaround exists.
+
 ## OpenGL mode (Linux)
 
 Phoenix renders with Vulkan first and only falls back to OpenGL when Vulkan is unavailable. On a machine without working Vulkan, that first path can crash before the fallback runs. OpenGL mode hides Vulkan from the Phoenix process, so its built-in OpenGL backend is used instead.
@@ -101,11 +134,7 @@ curl -fsSL https://raw.githubusercontent.com/ArthurSimin/phoenix-installer/main/
 ~/.local/share/phoenix-installer/phoenix-installer --unset-opengl
 ```
 
-The menu and the desktop app show the same toggle on Linux. It writes a compatibility launcher at `~/.local/bin/discord-phoenix-launcher` and points Sunbird at it. The same launcher carries the hardware-video switch, so turning one option off keeps the launcher while the other is still on; it is removed (and Sunbird points back at the real Phoenix file) only when both are off. It is reversible.
-
-If `--set-opengl` cannot find an existing Phoenix (for example the installer's state file was removed), it looks at Sunbird's launcher, `~/AppImages/*.appimage`, and the portable install folder. Pass `--appimage /path/to/phoenix.appimage` to name it explicitly.
-
-While the mode is on, GPU video encode/decode can fall back to software. The OpenGL backend still needs a working driver (OpenGL 3.1+ or GLES 3.0). Windows and macOS use D3D and Metal, so the option is Linux-only.
+The menu and the desktop app show the same toggle on Linux. The OpenGL backend still needs a working driver (OpenGL 3.1+ or GLES 3.0), so it is not a substitute for software rendering when the driver itself is broken. Windows and macOS use DirectX and Metal, so the option is Linux-only.
 
 ## Troubleshooting (Q&A)
 
@@ -119,11 +148,11 @@ You might have launched Phoenix through the normal app instead of Sunbird. Launc
 
 **Phoenix crashes or shows a black window and my PC has no Vulkan.**
 
-Use OpenGL mode (see above): install with `--opengl`, or run `--set-opengl` on an existing install.
+Open **Ancient PCs** in the menu or desktop app and try **Force X11 / XWayland** first, then **Software rendering** if the window still does not appear. OpenGL mode is the other option: install with `--opengl`, or run `--set-opengl` on an existing install. On Windows there is nothing to toggle; Phoenix falls back to WARP automatically. On macOS Phoenix needs Metal, and no software renderer exists.
 
 **A friend's screen share or camera is all green (or looks like a broken monitor).**
 
-Turn hardware video acceleration off: install with `--no-hw-video`, or run `--disable-hw-video` on an existing install. Undo it with `--enable-hw-video`. This is Discord's GPU video path misbehaving on some drivers; software decoding fixes the green frames. (Equibop and Vesktop ship with hardware video acceleration off for the same reason.)
+Open **Ancient PCs** and turn hardware video acceleration off. On the command line: install with `--no-hw-video`, or run `--disable-hw-video` on an existing install. Undo it with `--enable-hw-video`. This is Discord's GPU video path misbehaving on some drivers; software decoding fixes the green frames. (Equibop and Vesktop ship with hardware video acceleration off for the same reason.)
 
 **Where are the fixes / how do I ask for help?**
 

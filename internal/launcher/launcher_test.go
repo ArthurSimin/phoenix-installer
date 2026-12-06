@@ -34,6 +34,18 @@ func TestContentSwitches(t *testing.T) {
 			opts: Options{OpenGL: true, NoHardwareVideo: true},
 			want: []string{"VK_ICD_FILENAMES=/dev/null", "DISCORD_DESKTOP_VIDEO_FORCE_UNSUPPORTED=1", execLine},
 		},
+		{
+			name:    "software rendering",
+			opts:    Options{SoftwareGL: true},
+			want:    []string{"VK_ICD_FILENAMES=/dev/null", "LIBGL_ALWAYS_SOFTWARE=1", execLine},
+			notWant: []string{"WINIT_UNIX_BACKEND", "DISCORD_DESKTOP_VIDEO"},
+		},
+		{
+			name:    "force x11",
+			opts:    Options{ForceX11: true},
+			want:    []string{"VK_ICD_FILENAMES=/dev/null", "unset WAYLAND_DISPLAY", "WINIT_UNIX_BACKEND=x11", "GDK_BACKEND=x11", execLine},
+			notWant: []string{"LIBGL_ALWAYS_SOFTWARE", "DISCORD_DESKTOP_VIDEO"},
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
