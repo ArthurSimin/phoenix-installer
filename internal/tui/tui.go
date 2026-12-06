@@ -174,6 +174,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if s, err := state.Load(); err == nil {
 			m.renderer = s.Renderer
 			m.noHWVideo = s.NoHardwareVideo
+			// Keep the options a later Repair/Sunbird install copies in sync
+			// with what the user just chose.
+			m.opts.Run.OpenGL = s.Renderer == "opengl"
+			m.opts.Run.NoHardwareVideo = s.NoHardwareVideo
 		}
 		if msg.err != nil {
 			m.screen = screenError
@@ -291,10 +295,14 @@ func (m Model) View() string {
 		b.WriteString(bold.Render("Common problems (Q&A)") + "\n\n")
 		b.WriteString("Gate says \"This app isn't available for your account\":\n")
 		b.WriteString("launch Sunbird, not Phoenix, from your app menu.\n\n")
-		b.WriteString("Green camera or screen-share video:\n")
-		b.WriteString("use \"Turn hardware video acceleration off\" above.\n\n")
-		b.WriteString("No Vulkan / crashes on an old GPU:\n")
-		b.WriteString("use \"Use OpenGL renderer\" above.\n\n")
+		if m.opts.Run.Platform.OS == model.Linux {
+			b.WriteString("Green camera or screen-share video:\n")
+			b.WriteString("use \"Turn hardware video acceleration off\" above.\n\n")
+			b.WriteString("No Vulkan / crashes on an old GPU:\n")
+			b.WriteString("use \"Use OpenGL renderer\" above.\n\n")
+		} else {
+			b.WriteString("The OpenGL and hardware-video workarounds are Linux-only.\n\n")
+		}
 		b.WriteString("Full Q&A: " + troubleshootingURL + "\n\n")
 		b.WriteString(faint.Render("Press Enter to go back.") + "\n")
 	case screenHelp:

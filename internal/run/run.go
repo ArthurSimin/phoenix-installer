@@ -224,6 +224,10 @@ func installSunbird(ctx context.Context, opts Options, res Result) (Result, erro
 		return res, errors.New("could not find the installed Phoenix; install it first or pass --appimage <path>")
 	}
 
+	// The launcher must target the path we just resolved, not whatever was
+	// in (or missing from) saved state.
+	s.PhoenixPath = res.PhoenixPath
+	s.PhoenixVersion = res.PhoenixVersion
 	if opts.OpenGL {
 		s.Renderer = "opengl"
 	}
@@ -242,12 +246,12 @@ func installSunbird(ctx context.Context, opts Options, res Result) (Result, erro
 	if path, ok := sunbird.Installed(opts.Platform); ok {
 		res.SunbirdPath = path
 		s.SunbirdPath = path
-		s.PhoenixPath = res.PhoenixPath
-		s.PhoenixVersion = res.PhoenixVersion
-		_ = state.Save(s)
 		fmt.Fprintf(out, "Sunbird is ready at %s\n", path)
 	} else {
 		fmt.Fprintln(out, "Sunbird installer finished; launcher not found in the usual place.")
+	}
+	if err := state.Save(s); err != nil {
+		return res, err
 	}
 	return res, nil
 }
@@ -277,6 +281,11 @@ func discoverPhoenix(opts Options) string {
 		}
 	}
 	for _, p := range candidates {
+		// A compatibility launcher is not the artifact; using it would make
+		// the new launcher exec itself (or delete its own target).
+		if launcher.IsLauncher(p) {
+			continue
+		}
 		if fileExists(p) {
 			return p
 		}
@@ -369,6 +378,7 @@ func SetOpenGL(ctx context.Context, opts Options, on bool) (Result, error) {
 	}
 
 	res := Result{PhoenixPath: s.PhoenixPath, PhoenixVersion: s.PhoenixVersion}
+	prev := s
 	if on {
 		s.Renderer = "opengl"
 		fmt.Fprintln(out, "OpenGL mode on; Phoenix will not use Vulkan.")
@@ -380,6 +390,9 @@ func SetOpenGL(ctx context.Context, opts Options, on bool) (Result, error) {
 		return Result{}, err
 	}
 	if err := repointSunbird(ctx, opts, &s, &res); err != nil {
+		if rerr := applyLauncher(s.PhoenixPath, prev); rerr != nil {
+			return res, fmt.Errorf("%w; could not restore the launcher: %v", err, rerr)
+		}
 		return res, err
 	}
 	if err := state.Save(s); err != nil {
@@ -405,6 +418,7 @@ func SetHardwareVideo(ctx context.Context, opts Options, enabled bool) (Result, 
 	}
 
 	res := Result{PhoenixPath: s.PhoenixPath, PhoenixVersion: s.PhoenixVersion}
+	prev := s
 	if enabled {
 		s.NoHardwareVideo = false
 		fmt.Fprintln(out, "Hardware video acceleration on.")
@@ -416,6 +430,9 @@ func SetHardwareVideo(ctx context.Context, opts Options, enabled bool) (Result, 
 		return Result{}, err
 	}
 	if err := repointSunbird(ctx, opts, &s, &res); err != nil {
+		if rerr := applyLauncher(s.PhoenixPath, prev); rerr != nil {
+			return res, fmt.Errorf("%w; could not restore the launcher: %v", err, rerr)
+		}
 		return res, err
 	}
 	if err := state.Save(s); err != nil {

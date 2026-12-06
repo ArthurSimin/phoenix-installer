@@ -5,6 +5,7 @@
 package launcher
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -37,14 +38,26 @@ func Path() string {
 	return filepath.Join(home, ".local", "bin", "discord-phoenix-launcher")
 }
 
-// legacyPaths are launchers older installer versions wrote; Enable and
-// Disable clean them up.
-func legacyPaths() []string {
+// LegacyPaths are launchers older installer versions wrote. Enable keeps
+// them working by forwarding to the current launcher.
+func LegacyPaths() []string {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil
 	}
 	return []string{filepath.Join(home, ".local", "bin", "discord-phoenix-opengl")}
+}
+
+// IsLauncher reports whether path is this compatibility launcher or an older
+// one. Discovery must not mistake a launcher for the Phoenix artifact.
+func IsLauncher(path string) bool {
+	cleaned := filepath.Clean(path)
+	for _, p := range append([]string{Path()}, LegacyPaths()...) {
+		if p != "" && filepath.Clean(p) == cleaned {
+			return true
+		}
+	}
+	return false
 }
 
 // Content is the launcher script that applies the switches and execs real.
@@ -76,7 +89,10 @@ func Content(real string, o Options) string {
 func Enable(real string, o Options) error {
 	path := Path()
 	if path == "" {
-		return nil
+		if !Applies() {
+			return nil
+		}
+		return errors.New("cannot determine the home directory for the compatibility launcher")
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
@@ -84,18 +100,29 @@ func Enable(real string, o Options) error {
 	if err := os.WriteFile(path, []byte(Content(real, o)), 0o755); err != nil {
 		return err
 	}
-	for _, legacy := range legacyPaths() {
+	// Sunbird may still target an older launcher path. Keep that file working
+	// by forwarding it instead of deleting it out from under Sunbird.
+	forward := "#!/bin/sh\nexec " + shellQuote(path) + " \"$@\"\n"
+	for _, legacy := range LegacyPaths() {
 		if legacy == path {
 			continue
 		}
-		_ = os.Remove(legacy)
+		if _, err := os.Stat(legacy); err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return err
+		}
+		if err := os.WriteFile(legacy, []byte(forward), 0o755); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
 // Disable removes the launcher and any older one. Missing files are fine.
 func Disable() error {
-	paths := append([]string{Path()}, legacyPaths()...)
+	paths := append([]string{Path()}, LegacyPaths()...)
 	for _, path := range paths {
 		if path == "" {
 			continue
@@ -109,7 +136,7 @@ func Disable() error {
 
 // Enabled reports whether any launcher exists.
 func Enabled() bool {
-	paths := append([]string{Path()}, legacyPaths()...)
+	paths := append([]string{Path()}, LegacyPaths()...)
 	for _, path := range paths {
 		if path == "" {
 			continue
@@ -124,7 +151,7 @@ func Enabled() bool {
 // LaunchPath returns what to hand Sunbird: the current launcher, an older
 // launcher left by a previous version, or the real artifact.
 func LaunchPath(real string) string {
-	for _, path := range append([]string{Path()}, legacyPaths()...) {
+	for _, path := range append([]string{Path()}, LegacyPaths()...) {
 		if path == "" {
 			continue
 		}

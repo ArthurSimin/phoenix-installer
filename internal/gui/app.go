@@ -211,16 +211,18 @@ func (a *App) selection() (model.Build, bool, error) {
 
 func (a *App) start(act action) {
 	a.mu.Lock()
-	if a.running {
+	if a.running || a.gpuBusy {
 		a.mu.Unlock()
 		return
 	}
+	a.running = true
 	a.mu.Unlock()
 
 	build, custom, err := a.selection()
 	if err != nil {
 		a.mu.Lock()
 		a.err = err
+		a.running = false
 		a.mu.Unlock()
 		return
 	}
@@ -453,7 +455,7 @@ func (a *App) build() {
 		ThemeAccentYellow, ThemeBgVisualYellow, dim(90),
 	)
 	sourceCard := a.renderSourceSection(sources, loading, loadErr, running, gpuBusy)
-	buttons := a.renderButtons(running)
+	buttons := a.renderButtons(running || gpuBusy)
 	status := a.renderStatus(running, progressShown, progressText, appErr, result)
 	logPanel := renderLogPanel(logText)
 
@@ -829,19 +831,13 @@ func sectionHeader(title string, buttonW, buttonH float32, button giu.Widget) gi
 func (a *App) toggleOpenGL() {
 	a.mu.Lock()
 	st := a.st
-	running := a.running
-	a.mu.Unlock()
-	if a.platform.OS != model.Linux || running {
-		return
-	}
 	// Before Phoenix is installed the checkbox is a preference for the next
 	// install.
-	if st.PhoenixPath == "" {
+	if a.platform.OS != model.Linux || a.running || a.gpuBusy || st.PhoenixPath == "" {
+		a.mu.Unlock()
 		return
 	}
-
 	on := a.openGL
-	a.mu.Lock()
 	a.gpuBusy = true
 	a.err = nil
 	a.mu.Unlock()
@@ -867,17 +863,12 @@ func (a *App) toggleOpenGL() {
 func (a *App) toggleHWVideo() {
 	a.mu.Lock()
 	st := a.st
-	running := a.running
-	a.mu.Unlock()
-	if a.platform.OS != model.Linux || running {
-		return
-	}
-	if st.PhoenixPath == "" {
+	if a.platform.OS != model.Linux || a.running || a.gpuBusy || st.PhoenixPath == "" {
+		a.mu.Unlock()
 		return
 	}
 
 	noHW := a.noHWVideo
-	a.mu.Lock()
 	a.gpuBusy = true
 	a.err = nil
 	a.mu.Unlock()

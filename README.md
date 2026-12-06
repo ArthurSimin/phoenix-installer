@@ -101,7 +101,7 @@ curl -fsSL https://raw.githubusercontent.com/ArthurSimin/phoenix-installer/main/
 ~/.local/share/phoenix-installer/phoenix-installer --unset-opengl
 ```
 
-The menu and the desktop app show the same toggle on Linux. It writes a launcher at `~/.local/bin/discord-phoenix-opengl` and points Sunbird at it; turning it off removes the launcher and points Sunbird back at the real Phoenix file. It is reversible.
+The menu and the desktop app show the same toggle on Linux. It writes a compatibility launcher at `~/.local/bin/discord-phoenix-launcher` and points Sunbird at it. The same launcher carries the hardware-video switch, so turning one option off keeps the launcher while the other is still on; it is removed (and Sunbird points back at the real Phoenix file) only when both are off. It is reversible.
 
 If `--set-opengl` cannot find an existing Phoenix (for example the installer's state file was removed), it looks at Sunbird's launcher, `~/AppImages/*.appimage`, and the portable install folder. Pass `--appimage /path/to/phoenix.appimage` to name it explicitly.
 

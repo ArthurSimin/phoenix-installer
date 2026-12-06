@@ -60,6 +60,10 @@ func TestMenuHidesLinuxTogglesOnNonLinux(t *testing.T) {
 }
 
 func TestMenuShowsCompatibilityOptions(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	t.Setenv("APPDATA", t.TempDir())
 	m := NewModel(Options{Run: run.Options{Platform: model.Platform{OS: model.Linux}}})
 	view := m.View()
 	for _, want := range []string{

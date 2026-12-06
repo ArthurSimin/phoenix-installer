@@ -55,7 +55,10 @@ func TestContentSwitches(t *testing.T) {
 	}
 }
 
-func TestEnableWritesLauncherAndRemovesLegacy(t *testing.T) {
+func TestEnableWritesLauncherAndForwardsLegacy(t *testing.T) {
+	if !Applies() {
+		t.Skip("Linux launcher layout")
+	}
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	bin := filepath.Join(home, ".local", "bin")
@@ -77,15 +80,32 @@ func TestEnableWritesLauncherAndRemovesLegacy(t *testing.T) {
 	if info.Mode().Perm() != 0o755 {
 		t.Fatalf("mode = %v", info.Mode().Perm())
 	}
-	if _, err := os.Stat(legacy); !os.IsNotExist(err) {
-		t.Fatalf("legacy launcher not removed: %v", err)
+	forward, err := os.ReadFile(legacy)
+	if err != nil {
+		t.Fatalf("legacy launcher was removed: %v", err)
+	}
+	if !strings.Contains(string(forward), "exec '"+Path()+"'") {
+		t.Fatalf("legacy launcher does not forward to the new one:\n%s", forward)
 	}
 	if !Enabled() {
 		t.Fatal("Enabled should be true")
 	}
 }
 
+func TestEnableRequiresHome(t *testing.T) {
+	if !Applies() {
+		t.Skip("Linux launcher layout")
+	}
+	t.Setenv("HOME", "")
+	if err := Enable("/x/phoenix.appimage", Options{OpenGL: true}); err == nil {
+		t.Fatal("Enable should fail when the home directory is unknown")
+	}
+}
+
 func TestDisableRemovesEverything(t *testing.T) {
+	if !Applies() {
+		t.Skip("Linux launcher layout")
+	}
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	if err := Enable("/x/phoenix.appimage", Options{OpenGL: true}); err != nil {
@@ -103,6 +123,9 @@ func TestDisableRemovesEverything(t *testing.T) {
 }
 
 func TestLaunchPath(t *testing.T) {
+	if !Applies() {
+		t.Skip("Linux launcher layout")
+	}
 	t.Setenv("HOME", t.TempDir())
 	real := "/x/phoenix.appimage"
 	if LaunchPath(real) != real {
@@ -116,7 +139,26 @@ func TestLaunchPath(t *testing.T) {
 	}
 }
 
+func TestIsLauncher(t *testing.T) {
+	if !Applies() {
+		t.Skip("Linux launcher layout")
+	}
+	t.Setenv("HOME", t.TempDir())
+	if !IsLauncher(Path()) {
+		t.Fatal("Path is not reported as a launcher")
+	}
+	if !IsLauncher(LegacyPaths()[0]) {
+		t.Fatal("legacy path is not reported as a launcher")
+	}
+	if IsLauncher("/x/phoenix.appimage") {
+		t.Fatal("a real artifact is reported as a launcher")
+	}
+}
+
 func TestLaunchPathFallsBackToLegacy(t *testing.T) {
+	if !Applies() {
+		t.Skip("Linux launcher layout")
+	}
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	real := "/x/phoenix.appimage"

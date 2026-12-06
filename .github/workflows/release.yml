@@ -180,13 +180,14 @@ jobs:
           generate_release_notes: true
 
   publish-gui:
-    # Add the Linux and Windows GUI builds to the same release. The macOS GUI
-    # jobs are left out until GitHub gives us a working macOS runner.
+    # Add the Linux and Windows GUI builds to the same release. Best effort: a
+    # missing platform must not drop the other one. The macOS GUI jobs are left
+    # out until GitHub gives us a working macOS runner.
     needs:
       - publish
       - build-gui-linux
       - build-gui-windows
-    if: startsWith(github.ref, 'refs/tags/')
+    if: ${{ always() && startsWith(github.ref, 'refs/tags/') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -194,10 +195,12 @@ jobs:
           name: cli
           path: dist
       - uses: actions/download-artifact@v4
+        continue-on-error: true
         with:
           name: gui-linux-amd64
           path: dist
       - uses: actions/download-artifact@v4
+        continue-on-error: true
         with:
           name: gui-windows-amd64
           path: dist
@@ -207,8 +210,23 @@ jobs:
           rm -f checksums.txt
           sha256sum * > checksums.txt
           cat checksums.txt
-      - name: Add GUI assets to the release
+      - name: Upload combined checksums first
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/*
+          files: dist/checksums.txt
           overwrite_files: true
+      - name: Upload GUI assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          files=()
+          for f in dist/phoenix-installer-gui-*; do
+            [ -e "$f" ] && files+=("$f")
+          done
+          if [ ${#files[@]} -gt 0 ]; then
+            gh release upload "$TAG" "${files[@]}" --clobber
+          else
+            echo "no GUI assets built; CLI release unchanged"
+          fi

@@ -2,8 +2,18 @@ package state
 
 import "testing"
 
+// isolateState points every platform's state root at a temporary directory.
+func isolateState(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", dir)
+	t.Setenv("HOME", dir)
+	t.Setenv("LOCALAPPDATA", dir)
+	t.Setenv("APPDATA", dir)
+}
+
 func TestSaveLoadRoundTrip(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	isolateState(t)
 	in := State{
 		PhoenixPath:    "/tmp/p",
 		PhoenixVersion: "0.1.0.2498",
@@ -23,7 +33,7 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 }
 
 func TestRendererRoundTrip(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	isolateState(t)
 	if err := Save(State{PhoenixPath: "/x", Renderer: "opengl"}); err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +47,7 @@ func TestRendererRoundTrip(t *testing.T) {
 }
 
 func TestNoHardwareVideoRoundTrip(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	isolateState(t)
 	if err := Save(State{PhoenixPath: "/x", NoHardwareVideo: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +61,7 @@ func TestNoHardwareVideoRoundTrip(t *testing.T) {
 }
 
 func TestLoadMissingIsEmpty(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	isolateState(t)
 	out, err := Load()
 	if err != nil {
 		t.Fatal(err)
