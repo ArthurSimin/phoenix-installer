@@ -7,6 +7,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/ArthurSimin/phoenix-installer/internal/model"
+	"github.com/ArthurSimin/phoenix-installer/internal/run"
 )
 
 func TestMenuMovesAndConfirms(t *testing.T) {
@@ -55,6 +56,20 @@ func TestMenuHidesLinuxTogglesOnNonLinux(t *testing.T) {
 	}
 	if !found[FAQ] {
 		t.Fatal("FAQ missing from the menu")
+	}
+}
+
+func TestMenuShowsCompatibilityOptions(t *testing.T) {
+	m := NewModel(Options{Run: run.Options{Platform: model.Platform{OS: model.Linux}}})
+	view := m.View()
+	for _, want := range []string{
+		"Turn hardware video acceleration off",
+		"Use OpenGL renderer",
+		"Common problems (Q&A)",
+	} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("menu is missing %q:\n%s", want, view)
+		}
 	}
 }
 
