@@ -455,12 +455,14 @@ func (m Model) View() string {
 			b.WriteString("  X11 is a Linux display protocol; Windows Phoenix uses DirectX.\n\n")
 			b.WriteString("OpenGL mode: not available\n")
 			b.WriteString("  Windows Phoenix uses DirectX, not Vulkan or OpenGL.\n\n")
+			b.WriteString("No action is needed on Windows: install and launch normally.\n\n")
 			b.WriteString(faint.Render("Press Enter to go back.") + "\n")
 		case model.Darwin:
 			b.WriteString("Software rendering: not available\n")
 			b.WriteString("  Phoenix requires Metal on macOS; there is no software renderer.\n\n")
 			b.WriteString("Hardware acceleration via X11: not available\n")
 			b.WriteString("  X11 is a Linux display protocol; macOS Phoenix uses Metal.\n\n")
+			b.WriteString("A Mac without Metal cannot run Phoenix; no workaround exists.\n\n")
 			b.WriteString(faint.Render("Press Enter or Esc to go back.") + "\n")
 		default:
 			b.WriteString("This platform has no Phoenix build.\n\n")
