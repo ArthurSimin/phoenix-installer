@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/ArthurSimin/phoenix-installer/internal/compat"
 	"github.com/ArthurSimin/phoenix-installer/internal/install"
 	"github.com/ArthurSimin/phoenix-installer/internal/launcher"
 	"github.com/ArthurSimin/phoenix-installer/internal/model"
@@ -36,6 +37,8 @@ type Options struct {
 	ForceNewer      bool
 	OpenGL          bool
 	NoHardwareVideo bool
+	SoftwareGL      bool
+	ForceX11        bool
 	WorkDir         string
 	Out             io.Writer
 	Progress        func(stage string, done, total int64)
@@ -103,21 +106,24 @@ func InstallPhoenix(ctx context.Context, opts Options) (Result, error) {
 		}
 	}
 
+	// Reject unsupported switches before the download, but reload state after
+	// it so a setting another process changed meanwhile is not overwritten.
+	if err := validateCompatOptions(opts.Platform, opts); err != nil {
+		return Result{}, err
+	}
+
 	installed, err := installPhoenixArtifact(ctx, opts, build, out)
 	if err != nil {
 		return Result{}, err
 	}
 
 	s, _ := state.Load()
+	if err := applyCompatOptions(opts.Platform, opts, out, &s); err != nil {
+		return Result{}, err
+	}
 	s.PhoenixPath = installed.PhoenixPath
 	s.PhoenixVersion = installed.PhoenixVersion
 	s.Source = build.Origin
-	if opts.OpenGL {
-		s.Renderer = "opengl"
-	}
-	if opts.NoHardwareVideo {
-		s.NoHardwareVideo = true
-	}
 	if err := applyLauncher(installed.PhoenixPath, s); err != nil {
 		return Result{}, err
 	}
@@ -226,14 +232,11 @@ func installSunbird(ctx context.Context, opts Options, res Result) (Result, erro
 
 	// The launcher must target the path we just resolved, not whatever was
 	// in (or missing from) saved state.
+	if err := applyCompatOptions(opts.Platform, opts, out, &s); err != nil {
+		return res, err
+	}
 	s.PhoenixPath = res.PhoenixPath
 	s.PhoenixVersion = res.PhoenixVersion
-	if opts.OpenGL {
-		s.Renderer = "opengl"
-	}
-	if opts.NoHardwareVideo {
-		s.NoHardwareVideo = true
-	}
 	if err := applyLauncher(res.PhoenixPath, s); err != nil {
 		return res, err
 	}
@@ -301,11 +304,73 @@ func fileExists(path string) bool {
 	return err == nil && !info.IsDir()
 }
 
+type compatChange struct {
+	option compat.Option
+	on     bool
+	set    func(*state.State)
+}
+
+func compatChanges(opts Options) []compatChange {
+	return []compatChange{
+		{compat.OpenGL, opts.OpenGL, func(s *state.State) { s.Renderer = "opengl" }},
+		{compat.HardwareVideo, opts.NoHardwareVideo, func(s *state.State) { s.NoHardwareVideo = true }},
+		{compat.SoftwareGL, opts.SoftwareGL, func(s *state.State) {
+			s.SoftwareGL = true
+			s.ForceX11 = false
+		}},
+		{compat.ForceX11, opts.ForceX11, func(s *state.State) {
+			s.ForceX11 = true
+			s.SoftwareGL = false
+		}},
+	}
+}
+
+// validateCompatOptions rejects switches this platform cannot honor before an
+// install downloads anything.
+func validateCompatOptions(p model.Platform, opts Options) error {
+	if opts.SoftwareGL && opts.ForceX11 {
+		return errors.New("software rendering and X11 are alternatives; choose one")
+	}
+	for _, c := range compatChanges(opts) {
+		if !c.on {
+			continue
+		}
+		if st := compat.For(p.OS, c.option); st.Availability == compat.Unavailable {
+			return errors.New(st.Note)
+		}
+	}
+	return nil
+}
+
+// applyCompatOptions records the compatibility switches requested for an
+// install. Options the platform cannot honor are errors; Windows software
+// rendering is automatic, so it explains that instead of changing state.
+func applyCompatOptions(p model.Platform, opts Options, out io.Writer, s *state.State) error {
+	if err := validateCompatOptions(p, opts); err != nil {
+		return err
+	}
+	for _, c := range compatChanges(opts) {
+		if !c.on {
+			continue
+		}
+		st := compat.For(p.OS, c.option)
+		switch st.Availability {
+		case compat.Available:
+			c.set(s)
+		case compat.Automatic:
+			fmt.Fprintln(out, st.Note)
+		}
+	}
+	return nil
+}
+
 // compatOptions is the launcher configuration a saved state asks for.
 func compatOptions(s state.State) launcher.Options {
 	return launcher.Options{
 		OpenGL:          s.Renderer == "opengl",
 		NoHardwareVideo: s.NoHardwareVideo,
+		SoftwareGL:      s.SoftwareGL,
+		ForceX11:        s.ForceX11,
 	}
 }
 
@@ -362,30 +427,29 @@ func repointSunbird(ctx context.Context, opts Options, s *state.State, res *Resu
 	return nil
 }
 
-// SetOpenGL switches an existing install to (on) or away from the OpenGL
-// renderer and re-points Sunbird. Linux only.
-func SetOpenGL(ctx context.Context, opts Options, on bool) (Result, error) {
+// updateCompat applies one compatibility change to an existing install,
+// restoring the previous launcher if re-pointing Sunbird fails.
+func updateCompat(ctx context.Context, opts Options, option compat.Option, message string, mutate func(*state.State)) (Result, error) {
 	out := opts.Out
 	if out == nil {
 		out = os.Stdout
 	}
-	if !launcher.Applies() {
-		return Result{}, errors.New("OpenGL mode is Linux-only")
+	st := compat.For(opts.Platform.OS, option)
+	if st.Availability == compat.Unavailable {
+		return Result{}, errors.New(st.Note)
 	}
 	s, _ := state.Load()
+	res := Result{PhoenixPath: s.PhoenixPath, PhoenixVersion: s.PhoenixVersion}
+	if st.Availability == compat.Automatic {
+		fmt.Fprintln(out, st.Note)
+		return res, nil
+	}
 	if err := resolvePhoenix(opts, &s); err != nil {
 		return Result{}, err
 	}
-
-	res := Result{PhoenixPath: s.PhoenixPath, PhoenixVersion: s.PhoenixVersion}
+	res = Result{PhoenixPath: s.PhoenixPath, PhoenixVersion: s.PhoenixVersion}
 	prev := s
-	if on {
-		s.Renderer = "opengl"
-		fmt.Fprintln(out, "OpenGL mode on; Phoenix will not use Vulkan.")
-	} else {
-		s.Renderer = ""
-		fmt.Fprintln(out, "OpenGL mode off; Phoenix chooses its own renderer.")
-	}
+	mutate(&s)
 	if err := applyLauncher(s.PhoenixPath, s); err != nil {
 		return Result{}, err
 	}
@@ -397,48 +461,71 @@ func SetOpenGL(ctx context.Context, opts Options, on bool) (Result, error) {
 	}
 	if err := state.Save(s); err != nil {
 		return res, err
+	}
+	if message != "" {
+		fmt.Fprintln(out, message)
 	}
 	return res, nil
 }
 
-// SetHardwareVideo turns Phoenix's hardware video acceleration off (fixes
-// green camera and screen-share frames) or back on, and re-points Sunbird.
-// Linux only.
-func SetHardwareVideo(ctx context.Context, opts Options, enabled bool) (Result, error) {
-	out := opts.Out
-	if out == nil {
-		out = os.Stdout
+// SetOpenGL switches an existing install to (on) or away from the OpenGL
+// renderer and re-points Sunbird where the platform supports it.
+func SetOpenGL(ctx context.Context, opts Options, on bool) (Result, error) {
+	msg := "OpenGL mode off; Phoenix chooses its own renderer."
+	if on {
+		msg = "OpenGL mode on; Phoenix will not use Vulkan."
 	}
-	if !launcher.Applies() {
-		return Result{}, errors.New("this option is Linux-only")
-	}
-	s, _ := state.Load()
-	if err := resolvePhoenix(opts, &s); err != nil {
-		return Result{}, err
-	}
-
-	res := Result{PhoenixPath: s.PhoenixPath, PhoenixVersion: s.PhoenixVersion}
-	prev := s
-	if enabled {
-		s.NoHardwareVideo = false
-		fmt.Fprintln(out, "Hardware video acceleration on.")
-	} else {
-		s.NoHardwareVideo = true
-		fmt.Fprintln(out, "Hardware video acceleration off; Phoenix will decode video on the CPU.")
-	}
-	if err := applyLauncher(s.PhoenixPath, s); err != nil {
-		return Result{}, err
-	}
-	if err := repointSunbird(ctx, opts, &s, &res); err != nil {
-		if rerr := applyLauncher(s.PhoenixPath, prev); rerr != nil {
-			return res, fmt.Errorf("%w; could not restore the launcher: %v", err, rerr)
+	return updateCompat(ctx, opts, compat.OpenGL, msg, func(s *state.State) {
+		if on {
+			s.Renderer = "opengl"
+		} else {
+			s.Renderer = ""
 		}
-		return res, err
+	})
+}
+
+// SetHardwareVideo turns Phoenix's hardware video acceleration off (fixes
+// green camera and screen-share frames) or back on, and re-points Sunbird
+// where the platform supports it.
+func SetHardwareVideo(ctx context.Context, opts Options, enabled bool) (Result, error) {
+	msg := "Hardware video acceleration off; Phoenix will decode video on the CPU."
+	if enabled {
+		msg = "Hardware video acceleration on."
 	}
-	if err := state.Save(s); err != nil {
-		return res, err
+	return updateCompat(ctx, opts, compat.HardwareVideo, msg, func(s *state.State) {
+		s.NoHardwareVideo = !enabled
+	})
+}
+
+// SetSoftwareGL forces Mesa's llvmpipe renderer (very slow) for GPUs whose
+// hardware GL cannot make a surface. Windows does this automatically and
+// macOS has no software renderer.
+func SetSoftwareGL(ctx context.Context, opts Options, on bool) (Result, error) {
+	msg := "Software rendering off."
+	if on {
+		msg = "Software rendering on; Phoenix will draw on the CPU (very slow)."
 	}
-	return res, nil
+	return updateCompat(ctx, opts, compat.SoftwareGL, msg, func(s *state.State) {
+		s.SoftwareGL = on
+		if on {
+			s.ForceX11 = false
+		}
+	})
+}
+
+// SetForceX11 runs Phoenix through XWayland/X11, which lets some old GPUs
+// make a hardware GL surface. This applies only where X11 exists.
+func SetForceX11(ctx context.Context, opts Options, on bool) (Result, error) {
+	msg := "X11 force off."
+	if on {
+		msg = "X11 force on; Phoenix will use XWayland instead of Wayland."
+	}
+	return updateCompat(ctx, opts, compat.ForceX11, msg, func(s *state.State) {
+		s.ForceX11 = on
+		if on {
+			s.SoftwareGL = false
+		}
+	})
 }
 
 // Launch starts Phoenix through Sunbird.
@@ -483,6 +570,8 @@ func Uninstall(ctx context.Context, opts Options, removePhoenix, removeSunbird b
 		s.Source = ""
 		s.Renderer = ""
 		s.NoHardwareVideo = false
+		s.SoftwareGL = false
+		s.ForceX11 = false
 	}
 	return state.Save(s)
 }

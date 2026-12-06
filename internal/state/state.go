@@ -16,6 +16,8 @@ type State struct {
 	Source          string `json:"source,omitempty"`
 	Renderer        string `json:"renderer,omitempty"`
 	NoHardwareVideo bool   `json:"no_hardware_video,omitempty"`
+	SoftwareGL      bool   `json:"software_gl,omitempty"`
+	ForceX11        bool   `json:"force_x11,omitempty"`
 }
 
 // Dir is the per-user installer directory.

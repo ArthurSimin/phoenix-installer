@@ -55,6 +55,12 @@ func main() {
 		noHWVideo      = flag.Bool("no-hw-video", false, "Disable hardware video acceleration, which may fix green camera or screen-share video (Linux)")
 		disableHWVideo = flag.Bool("disable-hw-video", false, "Disable hardware video acceleration on an existing install (Linux)")
 		enableHWVideo  = flag.Bool("enable-hw-video", false, "Turn hardware video acceleration back on (Linux)")
+		softwareRender = flag.Bool("software-render", false, "Force CPU software rendering (Linux; Windows uses WARP automatically)")
+		setSoftware    = flag.Bool("set-software-render", false, "Switch an existing install to software rendering (Linux)")
+		unsetSoftware  = flag.Bool("unset-software-render", false, "Turn software rendering off (Linux)")
+		forceX11       = flag.Bool("force-x11", false, "Use X11/XWayland instead of Wayland (Linux)")
+		setForceX11    = flag.Bool("set-force-x11", false, "Switch an existing install to X11 (Linux)")
+		unsetForceX11  = flag.Bool("unset-force-x11", false, "Turn the X11 override off (Linux)")
 		faq            = flag.Bool("faq", false, "Show the troubleshooting Q&A")
 		phoenixDir     = flag.String("phoenix-dir", "", "Override the Phoenix install directory")
 		appImage       = flag.String("appimage", "", "Override the Linux AppImage path")
@@ -98,17 +104,9 @@ func main() {
 		ForceNewer:      *forceNewer,
 		OpenGL:          *openglMode,
 		NoHardwareVideo: *noHWVideo,
+		SoftwareGL:      *softwareRender,
+		ForceX11:        *forceX11,
 		Out:             os.Stdout,
-	}
-	if platform.OS != model.Linux {
-		if *openglMode {
-			fmt.Fprintln(os.Stderr, "phoenix-installer: OpenGL mode is Linux-only; ignoring --opengl")
-			opts.OpenGL = false
-		}
-		if *noHWVideo {
-			fmt.Fprintln(os.Stderr, "phoenix-installer: disabling hardware video is Linux-only; ignoring --no-hw-video")
-			opts.NoHardwareVideo = false
-		}
 	}
 
 	ctx := context.Background()
@@ -123,6 +121,14 @@ func main() {
 		_, err = run.SetHardwareVideo(ctx, opts, false)
 	case *enableHWVideo:
 		_, err = run.SetHardwareVideo(ctx, opts, true)
+	case *setSoftware:
+		_, err = run.SetSoftwareGL(ctx, opts, true)
+	case *unsetSoftware:
+		_, err = run.SetSoftwareGL(ctx, opts, false)
+	case *setForceX11:
+		_, err = run.SetForceX11(ctx, opts, true)
+	case *unsetForceX11:
+		_, err = run.SetForceX11(ctx, opts, false)
 	case *installAll || *repair:
 		_, err = run.InstallAll(ctx, opts)
 	case *installPhoenix:
@@ -132,6 +138,12 @@ func main() {
 		}
 		if err == nil && opts.NoHardwareVideo {
 			_, err = run.SetHardwareVideo(ctx, opts, false)
+		}
+		if err == nil && opts.SoftwareGL {
+			_, err = run.SetSoftwareGL(ctx, opts, true)
+		}
+		if err == nil && opts.ForceX11 {
+			_, err = run.SetForceX11(ctx, opts, true)
 		}
 	case *installSunbird:
 		_, err = run.InstallSunbird(ctx, opts)

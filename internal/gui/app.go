@@ -21,6 +21,7 @@ import (
 	"github.com/AllenDang/cimgui-go/imgui"
 	"github.com/AllenDang/giu"
 
+	"github.com/ArthurSimin/phoenix-installer/internal/compat"
 	"github.com/ArthurSimin/phoenix-installer/internal/model"
 	"github.com/ArthurSimin/phoenix-installer/internal/run"
 	"github.com/ArthurSimin/phoenix-installer/internal/source"
@@ -79,6 +80,8 @@ type App struct {
 	manualSHA     string
 	openGL        bool
 	noHWVideo     bool
+	softwareGL    bool
+	forceX11      bool
 
 	// Window chrome.
 	maximized bool
@@ -116,6 +119,8 @@ func Run(opts Options) error {
 	app.reloadState()
 	app.openGL = app.st.Renderer == "opengl"
 	app.noHWVideo = app.st.NoHardwareVideo
+	app.softwareGL = app.st.SoftwareGL
+	app.forceX11 = app.st.ForceX11
 
 	flags := giu.MasterWindowFlags(0)
 	if !app.wayland {
@@ -233,6 +238,8 @@ func (a *App) start(act action) {
 		Out:             &logWriter{a: a},
 		OpenGL:          a.openGL,
 		NoHardwareVideo: a.noHWVideo,
+		SoftwareGL:      a.softwareGL,
+		ForceX11:        a.forceX11,
 	}
 	opts.Progress = func(stage string, done, total int64) {
 		a.mu.Lock()
@@ -426,6 +433,8 @@ func (a *App) build() {
 	if !gpuBusy && !running && st.PhoenixPath != "" {
 		a.openGL = st.Renderer == "opengl"
 		a.noHWVideo = st.NoHardwareVideo
+		a.softwareGL = st.SoftwareGL
+		a.forceX11 = st.ForceX11
 	}
 
 	if len(sources) > 0 && a.selected > len(sources) {
@@ -615,13 +624,45 @@ func (a *App) renderSourceSection(sources []model.Build, loading bool, loadErr e
 		giu.Checkbox("Allow unverified", &a.insecure),
 	)))
 
-	if a.platform.OS == model.Linux {
-		rows = append(rows, giu.Dummy(0, dim(2)), giu.Style().
-			SetDisabled(running || gpuBusy).
-			To(fontRegular(16).style().To(giu.Checkbox("Use OpenGL renderer (no Vulkan)", &a.openGL).OnChange(a.toggleOpenGL))))
-		rows = append(rows, giu.Dummy(0, dim(2)), giu.Style().
-			SetDisabled(running || gpuBusy).
-			To(fontRegular(16).style().To(giu.Checkbox("Disable hardware video acceleration (fixes green video)", &a.noHWVideo).OnChange(a.toggleHWVideo))))
+	rows = append(rows,
+		giu.Dummy(0, dim(8)),
+		giu.Separator(),
+		giu.Dummy(0, dim(4)),
+		fontSemiBold(18).style().SetColor(giu.StyleColorText, ThemeFg1).To(giu.Label("Ancient PCs")),
+		fontRegular(14).style().SetColor(giu.StyleColorText, ThemeGrey1).
+			To(giu.Label("For GPUs from before Vulkan, or that cannot make a hardware surface.").Wrapped(true)),
+		giu.Dummy(0, dim(2)),
+	)
+	switch a.platform.OS {
+	case model.Linux:
+		rows = append(rows, giu.Style().SetDisabled(running || gpuBusy).To(giu.Column(
+			giu.Row(
+				fontRegular(16).style().To(giu.Checkbox("Software rendering (CPU, very slow)", &a.softwareGL).OnChange(a.softwareGLChanged)),
+				giu.Dummy(dim(26), 0),
+				fontRegular(16).style().To(giu.Checkbox("Force X11 / XWayland", &a.forceX11).OnChange(a.forceX11Changed)),
+			),
+			giu.Row(
+				fontRegular(16).style().To(giu.Checkbox("OpenGL renderer (no Vulkan)", &a.openGL).OnChange(a.toggleOpenGL)),
+				giu.Dummy(dim(26), 0),
+				fontRegular(16).style().To(giu.Checkbox("Hardware video off (fixes green video)", &a.noHWVideo).OnChange(a.toggleHWVideo)),
+			),
+		)))
+		rows = append(rows, fontRegular(13).style().SetColor(giu.StyleColorText, ThemeGrey0).
+			To(giu.Label("Software rendering and X11 are alternatives; turning one on turns the other off.").Wrapped(true)))
+	case model.Windows:
+		rows = append(rows, compatRows(
+			compatRow{"Software rendering", compat.For(model.Windows, compat.SoftwareGL)},
+			compatRow{"X11 hardware acceleration", compat.For(model.Windows, compat.ForceX11)},
+		)...)
+		rows = append(rows, fontRegular(13).style().SetColor(giu.StyleColorText, ThemeGrey0).
+			To(giu.Label("No action is needed on Windows; install and launch normally. OpenGL and hardware-video are Linux-only.").Wrapped(true)))
+	case model.Darwin:
+		rows = append(rows, compatRows(
+			compatRow{"Software rendering", compat.For(model.Darwin, compat.SoftwareGL)},
+			compatRow{"X11 hardware acceleration", compat.For(model.Darwin, compat.ForceX11)},
+		)...)
+		rows = append(rows, fontRegular(13).style().SetColor(giu.StyleColorText, ThemeGrey0).
+			To(giu.Label("A Mac without Metal cannot run Phoenix; no workaround exists.").Wrapped(true)))
 	}
 
 	return a.autoCard("source-card", ThemeBgCurrentWord, ThemeBg3, dim(18), dim(14), dim(260), rows...)
@@ -809,6 +850,33 @@ func renderLogPanel(logText string) giu.Widget {
 		))
 }
 
+type compatRow struct {
+	label  string
+	status compat.Status
+}
+
+func compatRows(rows ...compatRow) []giu.Widget {
+	out := make([]giu.Widget, 0, len(rows)*3)
+	for _, row := range rows {
+		state, col := "not available", ThemeGrey1
+		switch row.status.Availability {
+		case compat.Available:
+			state, col = "available", ThemeAccentGreen
+		case compat.Automatic:
+			state, col = "automatic", ThemeAccentAqua
+		}
+		out = append(out,
+			giu.Row(
+				fontSemiBold(15).style().SetColor(giu.StyleColorText, ThemeFg1).To(giu.Label(row.label+": ")),
+				fontSemiBold(15).style().SetColor(giu.StyleColorText, col).To(giu.Label(state)),
+			),
+			fontRegular(13).style().SetColor(giu.StyleColorText, ThemeGrey1).To(giu.Label(row.status.Note).Wrapped(true)),
+			giu.Dummy(0, dim(2)),
+		)
+	}
+	return out
+}
+
 func sectionHeader(title string, buttonW, buttonH float32, button giu.Widget) giu.Widget {
 	return giu.Custom(func() {
 		start := imgui.CursorPos()
@@ -850,6 +918,83 @@ func (a *App) toggleOpenGL() {
 			OpenGL:   on,
 		}
 		_, err := run.SetOpenGL(context.Background(), opts, on)
+		a.mu.Lock()
+		a.err = err
+		a.mu.Unlock()
+		a.reloadState()
+		a.mu.Lock()
+		a.gpuBusy = false
+		a.mu.Unlock()
+	}()
+}
+
+// softwareGLChanged keeps the two Ancient PCs modes exclusive even before
+// Phoenix is installed, when the checkboxes are preferences for the next
+// install.
+func (a *App) softwareGLChanged() {
+	if a.softwareGL {
+		a.forceX11 = false
+	}
+	a.toggleSoftwareGL()
+}
+
+func (a *App) forceX11Changed() {
+	if a.forceX11 {
+		a.softwareGL = false
+	}
+	a.toggleForceX11()
+}
+
+func (a *App) toggleSoftwareGL() {
+	a.mu.Lock()
+	st := a.st
+	if a.platform.OS != model.Linux || a.running || a.gpuBusy || st.PhoenixPath == "" {
+		a.mu.Unlock()
+		return
+	}
+	on := a.softwareGL
+	a.gpuBusy = true
+	a.err = nil
+	a.mu.Unlock()
+
+	go func() {
+		opts := run.Options{
+			Platform:   a.platform,
+			Resolver:   a.resolver,
+			Out:        &logWriter{a: a},
+			SoftwareGL: on,
+		}
+		_, err := run.SetSoftwareGL(context.Background(), opts, on)
+		a.mu.Lock()
+		a.err = err
+		a.mu.Unlock()
+		a.reloadState()
+		a.mu.Lock()
+		a.gpuBusy = false
+		a.mu.Unlock()
+	}()
+}
+
+func (a *App) toggleForceX11() {
+	a.mu.Lock()
+	st := a.st
+	if a.platform.OS != model.Linux || a.running || a.gpuBusy || st.PhoenixPath == "" {
+		a.mu.Unlock()
+		return
+	}
+	on := a.forceX11
+	a.gpuBusy = true
+	a.err = nil
+	a.mu.Unlock()
+
+	go func() {
+		opts := run.Options{
+			Platform: a.platform,
+			Resolver: a.resolver,
+			Out:      &logWriter{a: a},
+			ForceX11: on,
+		}
+		_, err := run.SetForceX11(context.Background(), opts, on)
 		a.mu.Lock()
 		a.err = err
 		a.mu.Unlock()
@@ -917,6 +1062,12 @@ func centerStatus(availW float32, supported string, st state.State) {
 	}
 	if st.Renderer == "opengl" {
 		parts = append(parts, part{"  •  ", ThemeGrey0}, part{"OpenGL", ThemeAccentAqua})
+	}
+	if st.SoftwareGL {
+		parts = append(parts, part{"  •  ", ThemeGrey0}, part{"CPU rendering", ThemeAccentYellow})
+	}
+	if st.ForceX11 {
+		parts = append(parts, part{"  •  ", ThemeGrey0}, part{"X11", ThemeAccentYellow})
 	}
 	f := fontRegular(18)
 	total := float32(0)
