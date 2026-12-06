@@ -62,7 +62,7 @@ GUI builds ship for Linux x64, Windows x64, and macOS on Intel and Apple Silicon
     Quit
 ```
 
-Non-interactive flags: `--install`, `--install-phoenix`, `--install-sunbird`, `--launch`, `--repair`, `--uninstall`, `--source`, `--url`, `--sha256`, `--phoenix-version`, `--allow-outdated`, `--force-newer`, `--opengl`, `--set-opengl`, `--unset-opengl`, `--insecure`, `--phoenix-dir`, `--appimage`, `--yes`, `--version`.
+Non-interactive flags: `--install`, `--install-phoenix`, `--install-sunbird`, `--launch`, `--repair`, `--uninstall`, `--source`, `--url`, `--sha256`, `--phoenix-version`, `--allow-outdated`, `--force-newer`, `--opengl`, `--set-opengl`, `--unset-opengl`, `--no-hw-video`, `--disable-hw-video`, `--enable-hw-video`, `--faq`, `--insecure`, `--phoenix-dir`, `--appimage`, `--yes`, `--version`.
 
 ## Which build it installs
 
@@ -120,6 +120,14 @@ You might have launched Phoenix through the normal app instead of Sunbird. Launc
 **Phoenix crashes or shows a black window and my PC has no Vulkan.**
 
 Use OpenGL mode (see above): install with `--opengl`, or run `--set-opengl` on an existing install.
+
+**A friend's screen share or camera is all green (or looks like a broken monitor).**
+
+Turn hardware video acceleration off: install with `--no-hw-video`, or run `--disable-hw-video` on an existing install. Undo it with `--enable-hw-video`. This is Discord's GPU video path misbehaving on some drivers; software decoding fixes the green frames. (Equibop and Vesktop ship with hardware video acceleration off for the same reason.)
+
+**Where are the fixes / how do I ask for help?**
+
+Run `phoenix-installer --faq` to open this section, or read it at <https://github.com/ArthurSimin/phoenix-installer#troubleshooting-qa>.
 
 ## Archive
 

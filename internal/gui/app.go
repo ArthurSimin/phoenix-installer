@@ -32,6 +32,8 @@ var iconPNG []byte
 
 const warning = "If you're not a Discord employee you WILL need Sunbird to make it launch and work correctly."
 
+const troubleshootingURL = "https://github.com/ArthurSimin/phoenix-installer#troubleshooting-qa"
+
 // Options configures the window.
 type Options struct {
 	Platform model.Platform
@@ -76,6 +78,7 @@ type App struct {
 	manualURL     string
 	manualSHA     string
 	openGL        bool
+	noHWVideo     bool
 
 	// Window chrome.
 	maximized bool
@@ -112,6 +115,7 @@ func Run(opts Options) error {
 	}
 	app.reloadState()
 	app.openGL = app.st.Renderer == "opengl"
+	app.noHWVideo = app.st.NoHardwareVideo
 
 	flags := giu.MasterWindowFlags(0)
 	if !app.wayland {
@@ -123,8 +127,8 @@ func Run(opts Options) error {
 	if os.Getenv("PHOENIX_GUI_FLOATING") != "" {
 		flags |= giu.MasterWindowFlagsFloating
 	}
-	window := giu.NewMasterWindow("Phoenix Installer", 1180, 840, flags)
-	window.SetSizeLimits(980, 840, 1600, 1200)
+	window := giu.NewMasterWindow("Phoenix Installer", 1180, 890, flags)
+	window.SetSizeLimits(980, 890, 1600, 1200)
 	app.win = window
 
 	img, decodeErr := png.Decode(bytes.NewReader(iconPNG))
@@ -222,10 +226,11 @@ func (a *App) start(act action) {
 	}
 
 	opts := run.Options{
-		Platform: a.platform,
-		Resolver: a.resolver,
-		Out:      &logWriter{a: a},
-		OpenGL:   a.openGL,
+		Platform:        a.platform,
+		Resolver:        a.resolver,
+		Out:             &logWriter{a: a},
+		OpenGL:          a.openGL,
+		NoHardwareVideo: a.noHWVideo,
 	}
 	opts.Progress = func(stage string, done, total int64) {
 		a.mu.Lock()
@@ -418,6 +423,7 @@ func (a *App) build() {
 	// pending checkbox is left alone when Phoenix is not installed.
 	if !gpuBusy && !running && st.PhoenixPath != "" {
 		a.openGL = st.Renderer == "opengl"
+		a.noHWVideo = st.NoHardwareVideo
 	}
 
 	if len(sources) > 0 && a.selected > len(sources) {
@@ -611,6 +617,9 @@ func (a *App) renderSourceSection(sources []model.Build, loading bool, loadErr e
 		rows = append(rows, giu.Dummy(0, dim(2)), giu.Style().
 			SetDisabled(running || gpuBusy).
 			To(fontRegular(16).style().To(giu.Checkbox("Use OpenGL renderer (no Vulkan)", &a.openGL).OnChange(a.toggleOpenGL))))
+		rows = append(rows, giu.Dummy(0, dim(2)), giu.Style().
+			SetDisabled(running || gpuBusy).
+			To(fontRegular(16).style().To(giu.Checkbox("Disable hardware video acceleration (fixes green video)", &a.noHWVideo).OnChange(a.toggleHWVideo))))
 	}
 
 	return a.autoCard("source-card", ThemeBgCurrentWord, ThemeBg3, dim(18), dim(14), dim(260), rows...)
@@ -773,11 +782,13 @@ func (a *App) renderStatus(running bool, progress float32, progressText string, 
 func (a *App) renderFooter() giu.Widget {
 	return giu.Custom(func() {
 		availW, _ := giu.GetAvailableRegion()
-		imgui.SetCursorPosX((availW - dim(300)) / 2)
+		imgui.SetCursorPosX((availW - dim(460)) / 2)
 		giu.Row(
 			linkButton("sunbird.tools", "https://sunbird.tools/"),
 			vectorText("  •  ", fontRegular(15), ThemeGrey0),
 			linkButton("Archive", "https://github.com/ArthurSimin/phoenix-installer/releases/tag/phoenix-2498"),
+			vectorText("  •  ", fontRegular(15), ThemeGrey0),
+			linkButton("Troubleshooting", troubleshootingURL),
 			vectorText("  •  ", fontRegular(15), ThemeGrey0),
 			linkButton("GitHub", "https://github.com/ArthurSimin/phoenix-installer"),
 		).Build()
@@ -843,6 +854,42 @@ func (a *App) toggleOpenGL() {
 			OpenGL:   on,
 		}
 		_, err := run.SetOpenGL(context.Background(), opts, on)
+		a.mu.Lock()
+		a.err = err
+		a.mu.Unlock()
+		a.reloadState()
+		a.mu.Lock()
+		a.gpuBusy = false
+		a.mu.Unlock()
+	}()
+}
+
+func (a *App) toggleHWVideo() {
+	a.mu.Lock()
+	st := a.st
+	running := a.running
+	a.mu.Unlock()
+	if a.platform.OS != model.Linux || running {
+		return
+	}
+	if st.PhoenixPath == "" {
+		return
+	}
+
+	noHW := a.noHWVideo
+	a.mu.Lock()
+	a.gpuBusy = true
+	a.err = nil
+	a.mu.Unlock()
+
+	go func() {
+		opts := run.Options{
+			Platform:        a.platform,
+			Resolver:        a.resolver,
+			Out:             &logWriter{a: a},
+			NoHardwareVideo: noHW,
+		}
+		_, err := run.SetHardwareVideo(context.Background(), opts, !noHW)
 		a.mu.Lock()
 		a.err = err
 		a.mu.Unlock()

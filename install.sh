@@ -101,7 +101,7 @@ if [ "$gui" = 1 ]; then
 fi
 
 case " $* " in
-   *" --version "* | *" --help "* | *" --install "* | *" --install-phoenix "* | *" --install-sunbird "* | *" --launch "* | *" --repair "* | *" --uninstall "* | *" --opengl "* | *" --set-opengl "* | *" --unset-opengl "* | *" --yes "*)
+   *" --version "* | *" --help "* | *" --install "* | *" --install-phoenix "* | *" --install-sunbird "* | *" --launch "* | *" --repair "* | *" --uninstall "* | *" --opengl "* | *" --set-opengl "* | *" --unset-opengl "* | *" --no-hw-video "* | *" --disable-hw-video "* | *" --enable-hw-video "* | *" --faq "* | *" --yes "*)
       exec "$bin" "$@"
       ;;
 esac

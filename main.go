@@ -5,6 +5,8 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
+	"runtime"
 
 	"github.com/ArthurSimin/phoenix-installer/internal/model"
 	"github.com/ArthurSimin/phoenix-installer/internal/run"
@@ -13,6 +15,24 @@ import (
 )
 
 var version = "dev"
+
+// troubleshootingURL is the repo's Q&A, for --faq and the menu.
+const troubleshootingURL = "https://github.com/ArthurSimin/phoenix-installer#troubleshooting-qa"
+
+// openTroubleshooting prints the Q&A link and tries to open it.
+func openTroubleshooting() {
+	fmt.Println("Common problems and fixes: " + troubleshootingURL)
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		cmd = exec.Command("open", troubleshootingURL)
+	case "windows":
+		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", troubleshootingURL)
+	default:
+		cmd = exec.Command("xdg-open", troubleshootingURL)
+	}
+	_ = cmd.Start()
+}
 
 func main() {
 	var (
@@ -32,6 +52,10 @@ func main() {
 		openglMode     = flag.Bool("opengl", false, "Use the OpenGL renderer instead of Vulkan (Linux)")
 		setOpenGL      = flag.Bool("set-opengl", false, "Switch an existing install to the OpenGL renderer (Linux)")
 		unsetOpenGL    = flag.Bool("unset-opengl", false, "Switch an existing install back to the default renderer (Linux)")
+		noHWVideo      = flag.Bool("no-hw-video", false, "Disable hardware video acceleration, which may fix green camera or screen-share video (Linux)")
+		disableHWVideo = flag.Bool("disable-hw-video", false, "Disable hardware video acceleration on an existing install (Linux)")
+		enableHWVideo  = flag.Bool("enable-hw-video", false, "Turn hardware video acceleration back on (Linux)")
+		faq            = flag.Bool("faq", false, "Show the troubleshooting Q&A")
 		phoenixDir     = flag.String("phoenix-dir", "", "Override the Phoenix install directory")
 		appImage       = flag.String("appimage", "", "Override the Linux AppImage path")
 		yes            = flag.Bool("yes", false, "Do not ask questions (non-interactive)")
@@ -61,37 +85,53 @@ func main() {
 	}
 
 	opts := run.Options{
-		Platform:       platform,
-		Resolver:       resolver,
-		Source:         *sourceName,
-		ManualURL:      *manualURL,
-		ManualSHA256:   *manualSHA,
-		PhoenixVersion: *phoenixVersion,
-		Insecure:       *insecure,
-		PhoenixDir:     *phoenixDir,
-		AppImagePath:   *appImage,
-		AllowOutdated:  *allowOutdated,
-		ForceNewer:     *forceNewer,
-		OpenGL:         *openglMode,
-		Out:            os.Stdout,
+		Platform:        platform,
+		Resolver:        resolver,
+		Source:          *sourceName,
+		ManualURL:       *manualURL,
+		ManualSHA256:    *manualSHA,
+		PhoenixVersion:  *phoenixVersion,
+		Insecure:        *insecure,
+		PhoenixDir:      *phoenixDir,
+		AppImagePath:    *appImage,
+		AllowOutdated:   *allowOutdated,
+		ForceNewer:      *forceNewer,
+		OpenGL:          *openglMode,
+		NoHardwareVideo: *noHWVideo,
+		Out:             os.Stdout,
 	}
-	if *openglMode && platform.OS != model.Linux {
-		fmt.Fprintln(os.Stderr, "phoenix-installer: OpenGL mode is Linux-only; ignoring --opengl")
-		opts.OpenGL = false
+	if platform.OS != model.Linux {
+		if *openglMode {
+			fmt.Fprintln(os.Stderr, "phoenix-installer: OpenGL mode is Linux-only; ignoring --opengl")
+			opts.OpenGL = false
+		}
+		if *noHWVideo {
+			fmt.Fprintln(os.Stderr, "phoenix-installer: disabling hardware video is Linux-only; ignoring --no-hw-video")
+			opts.NoHardwareVideo = false
+		}
 	}
 
 	ctx := context.Background()
 	switch {
+	case *faq:
+		openTroubleshooting()
 	case *setOpenGL:
 		_, err = run.SetOpenGL(ctx, opts, true)
 	case *unsetOpenGL:
 		_, err = run.SetOpenGL(ctx, opts, false)
+	case *disableHWVideo:
+		_, err = run.SetHardwareVideo(ctx, opts, false)
+	case *enableHWVideo:
+		_, err = run.SetHardwareVideo(ctx, opts, true)
 	case *installAll || *repair:
 		_, err = run.InstallAll(ctx, opts)
 	case *installPhoenix:
 		_, err = run.InstallPhoenix(ctx, opts)
 		if err == nil && opts.OpenGL {
 			_, err = run.SetOpenGL(ctx, opts, true)
+		}
+		if err == nil && opts.NoHardwareVideo {
+			_, err = run.SetHardwareVideo(ctx, opts, false)
 		}
 	case *installSunbird:
 		_, err = run.InstallSunbird(ctx, opts)

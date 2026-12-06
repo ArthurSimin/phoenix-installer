@@ -12,8 +12,8 @@ import (
 	"strings"
 
 	"github.com/ArthurSimin/phoenix-installer/internal/install"
+	"github.com/ArthurSimin/phoenix-installer/internal/launcher"
 	"github.com/ArthurSimin/phoenix-installer/internal/model"
-	"github.com/ArthurSimin/phoenix-installer/internal/opengl"
 	"github.com/ArthurSimin/phoenix-installer/internal/source"
 	"github.com/ArthurSimin/phoenix-installer/internal/state"
 	"github.com/ArthurSimin/phoenix-installer/internal/sunbird"
@@ -22,22 +22,23 @@ import (
 
 // Options is the whole configuration for one action.
 type Options struct {
-	Platform       model.Platform
-	Resolver       *source.Resolver
-	Source         string
-	ManualURL      string
-	ManualSHA256   string
-	PhoenixVersion string
-	Build          *model.Build
-	Insecure       bool
-	PhoenixDir     string
-	AppImagePath   string
-	AllowOutdated  bool
-	ForceNewer     bool
-	OpenGL         bool
-	WorkDir        string
-	Out            io.Writer
-	Progress       func(stage string, done, total int64)
+	Platform        model.Platform
+	Resolver        *source.Resolver
+	Source          string
+	ManualURL       string
+	ManualSHA256    string
+	PhoenixVersion  string
+	Build           *model.Build
+	Insecure        bool
+	PhoenixDir      string
+	AppImagePath    string
+	AllowOutdated   bool
+	ForceNewer      bool
+	OpenGL          bool
+	NoHardwareVideo bool
+	WorkDir         string
+	Out             io.Writer
+	Progress        func(stage string, done, total int64)
 }
 
 // Result reports where things landed.
@@ -111,13 +112,14 @@ func InstallPhoenix(ctx context.Context, opts Options) (Result, error) {
 	s.PhoenixPath = installed.PhoenixPath
 	s.PhoenixVersion = installed.PhoenixVersion
 	s.Source = build.Origin
-	if opengl.Applies() && (opts.OpenGL || s.Renderer == "opengl") {
-		if err := opengl.Enable(installed.PhoenixPath); err != nil {
-			return Result{}, err
-		}
-		if opts.OpenGL {
-			s.Renderer = "opengl"
-		}
+	if opts.OpenGL {
+		s.Renderer = "opengl"
+	}
+	if opts.NoHardwareVideo {
+		s.NoHardwareVideo = true
+	}
+	if err := applyLauncher(installed.PhoenixPath, s); err != nil {
+		return Result{}, err
 	}
 	if err := state.Save(s); err != nil {
 		return Result{}, err
@@ -222,16 +224,16 @@ func installSunbird(ctx context.Context, opts Options, res Result) (Result, erro
 		return res, errors.New("could not find the installed Phoenix; install it first or pass --appimage <path>")
 	}
 
-	if opengl.Applies() && opts.OpenGL {
-		if err := opengl.Enable(res.PhoenixPath); err != nil {
-			return res, err
-		}
+	if opts.OpenGL {
 		s.Renderer = "opengl"
 	}
-	launch := res.PhoenixPath
-	if s.Renderer == "opengl" {
-		launch = opengl.LaunchPath(res.PhoenixPath)
+	if opts.NoHardwareVideo {
+		s.NoHardwareVideo = true
 	}
+	if err := applyLauncher(res.PhoenixPath, s); err != nil {
+		return res, err
+	}
+	launch := launchPathFor(s)
 
 	fmt.Fprintln(out, "Installing Sunbird...")
 	if err := sunbird.Install(ctx, opts.Platform, launch); err != nil {
@@ -290,13 +292,65 @@ func fileExists(path string) bool {
 	return err == nil && !info.IsDir()
 }
 
+// compatOptions is the launcher configuration a saved state asks for.
+func compatOptions(s state.State) launcher.Options {
+	return launcher.Options{
+		OpenGL:          s.Renderer == "opengl",
+		NoHardwareVideo: s.NoHardwareVideo,
+	}
+}
+
+// applyLauncher writes or removes the compatibility launcher to match s.
+func applyLauncher(real string, s state.State) error {
+	if !launcher.Applies() {
+		return nil
+	}
+	want := compatOptions(s)
+	if !want.Any() {
+		return launcher.Disable()
+	}
+	return launcher.Enable(real, want)
+}
+
 // launchPathFor returns what to hand Sunbird for the saved install: the
-// OpenGL wrapper when the mode is on, otherwise the real artifact.
+// compatibility launcher when any switch is on, otherwise the real artifact.
 func launchPathFor(s state.State) string {
-	if s.Renderer == "opengl" && s.PhoenixPath != "" {
-		return opengl.LaunchPath(s.PhoenixPath)
+	if s.PhoenixPath == "" {
+		return ""
+	}
+	if compatOptions(s).Any() {
+		return launcher.LaunchPath(s.PhoenixPath)
 	}
 	return s.PhoenixPath
+}
+
+// resolvePhoenix fills in s.PhoenixPath from state or by discovery.
+func resolvePhoenix(opts Options, s *state.State) error {
+	if !fileExists(s.PhoenixPath) {
+		if p := discoverPhoenix(opts); p != "" {
+			s.PhoenixPath = p
+		}
+	}
+	if !fileExists(s.PhoenixPath) {
+		return errors.New("could not find the installed Phoenix; pass --appimage <path> to the AppImage")
+	}
+	return nil
+}
+
+// repointSunbird re-runs Sunbird's installer with whatever launchPathFor now
+// says, when Sunbird is present.
+func repointSunbird(ctx context.Context, opts Options, s *state.State, res *Result) error {
+	if _, ok := sunbird.Installed(opts.Platform); !ok {
+		return nil
+	}
+	if err := sunbird.Install(ctx, opts.Platform, launchPathFor(*s)); err != nil {
+		return err
+	}
+	if path, ok := sunbird.Installed(opts.Platform); ok {
+		res.SunbirdPath = path
+		s.SunbirdPath = path
+	}
+	return nil
 }
 
 // SetOpenGL switches an existing install to (on) or away from the OpenGL
@@ -306,42 +360,63 @@ func SetOpenGL(ctx context.Context, opts Options, on bool) (Result, error) {
 	if out == nil {
 		out = os.Stdout
 	}
-	s, _ := state.Load()
-	if !opengl.Applies() {
+	if !launcher.Applies() {
 		return Result{}, errors.New("OpenGL mode is Linux-only")
 	}
-	if !fileExists(s.PhoenixPath) {
-		if p := discoverPhoenix(opts); p != "" {
-			s.PhoenixPath = p
-		}
-	}
-	if !fileExists(s.PhoenixPath) {
-		return Result{}, errors.New("could not find the installed Phoenix; pass --appimage <path> to the AppImage")
+	s, _ := state.Load()
+	if err := resolvePhoenix(opts, &s); err != nil {
+		return Result{}, err
 	}
 
 	res := Result{PhoenixPath: s.PhoenixPath, PhoenixVersion: s.PhoenixVersion}
 	if on {
-		if err := opengl.Enable(s.PhoenixPath); err != nil {
-			return Result{}, err
-		}
 		s.Renderer = "opengl"
 		fmt.Fprintln(out, "OpenGL mode on; Phoenix will not use Vulkan.")
 	} else {
-		if err := opengl.Disable(); err != nil {
-			return Result{}, err
-		}
 		s.Renderer = ""
 		fmt.Fprintln(out, "OpenGL mode off; Phoenix chooses its own renderer.")
 	}
+	if err := applyLauncher(s.PhoenixPath, s); err != nil {
+		return Result{}, err
+	}
+	if err := repointSunbird(ctx, opts, &s, &res); err != nil {
+		return res, err
+	}
+	if err := state.Save(s); err != nil {
+		return res, err
+	}
+	return res, nil
+}
 
-	if _, ok := sunbird.Installed(opts.Platform); ok {
-		if err := sunbird.Install(ctx, opts.Platform, launchPathFor(s)); err != nil {
-			return res, err
-		}
-		if path, ok := sunbird.Installed(opts.Platform); ok {
-			res.SunbirdPath = path
-			s.SunbirdPath = path
-		}
+// SetHardwareVideo turns Phoenix's hardware video acceleration off (fixes
+// green camera and screen-share frames) or back on, and re-points Sunbird.
+// Linux only.
+func SetHardwareVideo(ctx context.Context, opts Options, enabled bool) (Result, error) {
+	out := opts.Out
+	if out == nil {
+		out = os.Stdout
+	}
+	if !launcher.Applies() {
+		return Result{}, errors.New("this option is Linux-only")
+	}
+	s, _ := state.Load()
+	if err := resolvePhoenix(opts, &s); err != nil {
+		return Result{}, err
+	}
+
+	res := Result{PhoenixPath: s.PhoenixPath, PhoenixVersion: s.PhoenixVersion}
+	if enabled {
+		s.NoHardwareVideo = false
+		fmt.Fprintln(out, "Hardware video acceleration on.")
+	} else {
+		s.NoHardwareVideo = true
+		fmt.Fprintln(out, "Hardware video acceleration off; Phoenix will decode video on the CPU.")
+	}
+	if err := applyLauncher(s.PhoenixPath, s); err != nil {
+		return Result{}, err
+	}
+	if err := repointSunbird(ctx, opts, &s, &res); err != nil {
+		return res, err
 	}
 	if err := state.Save(s); err != nil {
 		return res, err
@@ -385,11 +460,12 @@ func Uninstall(ctx context.Context, opts Options, removePhoenix, removeSunbird b
 		s.SunbirdPath = ""
 	}
 	if removePhoenix {
-		_ = opengl.Disable()
+		_ = launcher.Disable()
 		s.PhoenixPath = ""
 		s.PhoenixVersion = ""
 		s.Source = ""
 		s.Renderer = ""
+		s.NoHardwareVideo = false
 	}
 	return state.Save(s)
 }

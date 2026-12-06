@@ -26,6 +26,8 @@ const (
 	Repair
 	Uninstall
 	ToggleOpenGL
+	ToggleHWVideo
+	FAQ
 	Help
 	Quit
 )
@@ -33,9 +35,9 @@ const (
 func menuChoices(os model.OS) []Choice {
 	items := []Choice{InstallAll, InstallPhoenix, InstallSunbird, Launch, Repair, Uninstall}
 	if os == model.Linux {
-		items = append(items, ToggleOpenGL)
+		items = append(items, ToggleOpenGL, ToggleHWVideo)
 	}
-	return append(items, Help, Quit)
+	return append(items, FAQ, Help, Quit)
 }
 
 func choiceLabel(c Choice) string {
@@ -54,6 +56,10 @@ func choiceLabel(c Choice) string {
 		return "Uninstall"
 	case ToggleOpenGL:
 		return "Use OpenGL renderer (Linux, no Vulkan)"
+	case ToggleHWVideo:
+		return "Turn hardware video acceleration off (fixes green video)"
+	case FAQ:
+		return "Common problems (Q&A)"
 	case Help:
 		return "View Help"
 	case Quit:
@@ -63,6 +69,8 @@ func choiceLabel(c Choice) string {
 }
 
 const warning = "If you're not a Discord employee you WILL need Sunbird to make it launch and work correctly."
+
+const troubleshootingURL = "https://github.com/ArthurSimin/phoenix-installer#troubleshooting-qa"
 
 // Options is everything the UI needs.
 type Options struct {
@@ -77,19 +85,21 @@ const (
 	screenDone
 	screenError
 	screenHelp
+	screenFAQ
 	screenConfirm
 )
 
 // Model is the Bubble Tea state.
 type Model struct {
-	opts     Options
-	cursor   int
-	choice   Choice
-	screen   screen
-	message  string
-	err      error
-	status   string
-	renderer string
+	opts      Options
+	cursor    int
+	choice    Choice
+	screen    screen
+	message   string
+	err       error
+	status    string
+	renderer  string
+	noHWVideo bool
 }
 
 type doneMsg struct {
@@ -109,8 +119,10 @@ var (
 func NewModel(opts Options) Model {
 	status := "Phoenix: not installed"
 	renderer := ""
+	noHWVideo := false
 	if s, err := state.Load(); err == nil {
 		renderer = s.Renderer
+		noHWVideo = s.NoHardwareVideo
 		if s.PhoenixPath != "" {
 			status = "Phoenix: installed"
 			if s.PhoenixVersion != "" {
@@ -122,12 +134,15 @@ func NewModel(opts Options) Model {
 			if s.Renderer == "opengl" {
 				status += "  •  OpenGL"
 			}
+			if s.NoHardwareVideo {
+				status += "  •  software video"
+			}
 		}
 	}
 	if opts.Run.Resolver == nil {
 		opts.Run.Resolver = source.New()
 	}
-	return Model{opts: opts, status: status, renderer: renderer}
+	return Model{opts: opts, status: status, renderer: renderer, noHWVideo: noHWVideo}
 }
 
 func (m Model) menu() []Choice { return menuChoices(m.opts.Run.Platform.OS) }
@@ -135,6 +150,9 @@ func (m Model) menu() []Choice { return menuChoices(m.opts.Run.Platform.OS) }
 func (m Model) menuLabel(c Choice) string {
 	if c == ToggleOpenGL && m.renderer == "opengl" {
 		return "Use default renderer (Linux)"
+	}
+	if c == ToggleHWVideo && m.noHWVideo {
+		return "Turn hardware video acceleration on"
 	}
 	return choiceLabel(c)
 }
@@ -155,6 +173,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.screen = screenDone
 		if s, err := state.Load(); err == nil {
 			m.renderer = s.Renderer
+			m.noHWVideo = s.NoHardwareVideo
 		}
 		if msg.err != nil {
 			m.screen = screenError
@@ -194,6 +213,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.screen = screenHelp
 					return m, nil
 				}
+				if m.choice == FAQ {
+					m.screen = screenFAQ
+					return m, nil
+				}
 				if m.choice == Uninstall {
 					m.screen = screenConfirm
 					return m, nil
@@ -211,7 +234,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "ctrl+c":
 				return m, tea.Quit
 			}
-		case screenHelp, screenDone, screenError:
+		case screenHelp, screenFAQ, screenDone, screenError:
 			switch msg.String() {
 			case "enter", "esc", "q":
 				m.screen = screenMenu
@@ -248,6 +271,10 @@ func (m Model) action() tea.Cmd {
 			s, _ := state.Load()
 			res, err := run.SetOpenGL(ctx, opts, s.Renderer != "opengl")
 			return doneMsg{result: res, err: err}
+		case ToggleHWVideo:
+			s, _ := state.Load()
+			res, err := run.SetHardwareVideo(ctx, opts, s.NoHardwareVideo)
+			return doneMsg{result: res, err: err}
 		}
 		return doneMsg{}
 	}
@@ -260,6 +287,16 @@ func (m Model) View() string {
 	b.WriteString(faint.Render("Unofficial. Not affiliated with Discord.  •  "+m.status) + "\n\n")
 
 	switch m.screen {
+	case screenFAQ:
+		b.WriteString(bold.Render("Common problems (Q&A)") + "\n\n")
+		b.WriteString("Gate says \"This app isn't available for your account\":\n")
+		b.WriteString("launch Sunbird, not Phoenix, from your app menu.\n\n")
+		b.WriteString("Green camera or screen-share video:\n")
+		b.WriteString("use \"Turn hardware video acceleration off\" above.\n\n")
+		b.WriteString("No Vulkan / crashes on an old GPU:\n")
+		b.WriteString("use \"Use OpenGL renderer\" above.\n\n")
+		b.WriteString("Full Q&A: " + troubleshootingURL + "\n\n")
+		b.WriteString(faint.Render("Press Enter to go back.") + "\n")
 	case screenHelp:
 		b.WriteString(bold.Render("Help") + "\n\n")
 		b.WriteString("This installer fetches the build Sunbird supports, verifies it,\n")

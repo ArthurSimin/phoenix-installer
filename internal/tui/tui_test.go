@@ -40,20 +40,28 @@ func TestQuit(t *testing.T) {
 	}
 }
 
-func TestMenuHidesOpenGLOnNonLinux(t *testing.T) {
+func TestMenuHidesLinuxTogglesOnNonLinux(t *testing.T) {
 	for _, c := range menuChoices(model.Windows) {
-		if c == ToggleOpenGL {
-			t.Fatal("ToggleOpenGL shown on Windows")
+		if c == ToggleOpenGL || c == ToggleHWVideo {
+			t.Fatalf("%v shown on Windows", c)
 		}
 	}
-	found := false
+	found := map[Choice]bool{}
 	for _, c := range menuChoices(model.Linux) {
-		if c == ToggleOpenGL {
-			found = true
-		}
+		found[c] = true
 	}
-	if !found {
-		t.Fatal("ToggleOpenGL missing on Linux")
+	if !found[ToggleOpenGL] || !found[ToggleHWVideo] {
+		t.Fatalf("Linux menu missing toggles: %v", found)
+	}
+	if !found[FAQ] {
+		t.Fatal("FAQ missing from the menu")
+	}
+}
+
+func TestMenuShowsHardwareVideoState(t *testing.T) {
+	m := Model{noHWVideo: true}
+	if got := m.menuLabel(ToggleHWVideo); got != "Turn hardware video acceleration on" {
+		t.Fatalf("label = %q", got)
 	}
 }
 

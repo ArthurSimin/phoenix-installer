@@ -6,10 +6,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/ArthurSimin/phoenix-installer/internal/launcher"
 	"github.com/ArthurSimin/phoenix-installer/internal/model"
-	"github.com/ArthurSimin/phoenix-installer/internal/opengl"
 	"github.com/ArthurSimin/phoenix-installer/internal/source"
 	"github.com/ArthurSimin/phoenix-installer/internal/state"
 )
@@ -20,11 +21,14 @@ func TestLaunchPathFor(t *testing.T) {
 	if got := launchPathFor(state.State{PhoenixPath: real}); got != real {
 		t.Fatalf("default = %q", got)
 	}
-	if err := opengl.Enable(real); err != nil {
+	if err := launcher.Enable(real, launcher.Options{OpenGL: true}); err != nil {
 		t.Fatal(err)
 	}
-	if got := launchPathFor(state.State{PhoenixPath: real, Renderer: "opengl"}); got != opengl.WrapperPath() {
+	if got := launchPathFor(state.State{PhoenixPath: real, Renderer: "opengl"}); got != launcher.Path() {
 		t.Fatalf("opengl = %q", got)
+	}
+	if got := launchPathFor(state.State{PhoenixPath: real, NoHardwareVideo: true}); got != launcher.Path() {
+		t.Fatalf("no-hw-video = %q", got)
 	}
 }
 
@@ -102,16 +106,52 @@ func TestSetOpenGLTogglesState(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _ := state.Load()
-	if got.Renderer != "opengl" || !opengl.Enabled() {
-		t.Fatalf("after on: renderer=%q enabled=%v", got.Renderer, opengl.Enabled())
+	if got.Renderer != "opengl" || !launcher.Enabled() {
+		t.Fatalf("after on: renderer=%q enabled=%v", got.Renderer, launcher.Enabled())
 	}
 
 	if _, err := SetOpenGL(context.Background(), opts, false); err != nil {
 		t.Fatal(err)
 	}
 	got, _ = state.Load()
-	if got.Renderer != "" || opengl.Enabled() {
-		t.Fatalf("after off: renderer=%q enabled=%v", got.Renderer, opengl.Enabled())
+	if got.Renderer != "" || launcher.Enabled() {
+		t.Fatalf("after off: renderer=%q enabled=%v", got.Renderer, launcher.Enabled())
+	}
+}
+
+func TestSetHardwareVideoTogglesState(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	real := filepath.Join(t.TempDir(), "phoenix.appimage")
+	if err := os.WriteFile(real, []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.Save(state.State{PhoenixPath: real, PhoenixVersion: "0.1.0.2498"}); err != nil {
+		t.Fatal(err)
+	}
+	opts := Options{
+		Platform: model.Platform{OS: model.Linux, Arch: "x64"},
+		Out:      io.Discard,
+	}
+
+	if _, err := SetHardwareVideo(context.Background(), opts, false); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := state.Load()
+	if !got.NoHardwareVideo || !launcher.Enabled() {
+		t.Fatalf("after off: state=%v enabled=%v", got.NoHardwareVideo, launcher.Enabled())
+	}
+	body, _ := os.ReadFile(launcher.Path())
+	if !strings.Contains(string(body), "DISCORD_DESKTOP_VIDEO_FORCE_UNSUPPORTED=1") {
+		t.Fatalf("launcher missing the video switch:\n%s", body)
+	}
+
+	if _, err := SetHardwareVideo(context.Background(), opts, true); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = state.Load()
+	if got.NoHardwareVideo || launcher.Enabled() {
+		t.Fatalf("after on: state=%v enabled=%v", got.NoHardwareVideo, launcher.Enabled())
 	}
 }
 

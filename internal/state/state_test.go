@@ -36,6 +36,20 @@ func TestRendererRoundTrip(t *testing.T) {
 	}
 }
 
+func TestNoHardwareVideoRoundTrip(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	if err := Save(State{PhoenixPath: "/x", NoHardwareVideo: true}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.NoHardwareVideo {
+		t.Fatal("NoHardwareVideo did not round-trip")
+	}
+}
+
 func TestLoadMissingIsEmpty(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	out, err := Load()

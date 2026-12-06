@@ -10,11 +10,12 @@ import (
 
 // State is what the menu shows and Repair/Uninstall reuse.
 type State struct {
-	PhoenixPath    string `json:"phoenix_path,omitempty"`
-	PhoenixVersion string `json:"phoenix_version,omitempty"`
-	SunbirdPath    string `json:"sunbird_path,omitempty"`
-	Source         string `json:"source,omitempty"`
-	Renderer       string `json:"renderer,omitempty"`
+	PhoenixPath     string `json:"phoenix_path,omitempty"`
+	PhoenixVersion  string `json:"phoenix_version,omitempty"`
+	SunbirdPath     string `json:"sunbird_path,omitempty"`
+	Source          string `json:"source,omitempty"`
+	Renderer        string `json:"renderer,omitempty"`
+	NoHardwareVideo bool   `json:"no_hardware_video,omitempty"`
 }
 
 // Dir is the per-user installer directory.
