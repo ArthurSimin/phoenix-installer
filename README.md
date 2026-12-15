@@ -67,13 +67,13 @@ Non-interactive flags: `--install`, `--install-phoenix`, `--install-sunbird`, `-
 
 ## Which build it installs
 
-Discord's current official manifest serves **2.0.2**, but Sunbird currently pins and verifies **0.1.0.2498**. Installing "latest" is how you get the *"Discord is newer than Sunbird supports"* banner.
+Sunbird's manifest currently pins and verifies **2.0.101321**. The installer follows that live manifest and checks its SHA-256; installing a newer unsupported build is how you get the *"Discord is newer than Sunbird supports"* banner.
 
 This installer prefers Sunbird's pinned build:
 
 1. `https://update.sunbird.tools/discord.json` (live, hashed)
 2. the duplicate in Sunbird's GitHub repo
-3. the 2498 pin frozen into this binary
+3. the 2498 pin frozen into this binary (fallback when the manifest is unreachable)
 4. this repo's `phoenix-2498` release archive
 5. the `dl.redeem.saarland` mirror (an older 0.1.0.2383 AppImage; needs `--allow-outdated`)
 6. a URL you pass with `--url` + `--sha256`
@@ -157,6 +157,10 @@ Open **Ancient PCs** and turn hardware video acceleration off. On the command li
 **Where are the fixes / how do I ask for help?**
 
 Run `phoenix-installer --faq` to open this section, or read it at <https://github.com/ArthurSimin/phoenix-installer#troubleshooting-qa>.
+
+**The installer fails with `no icon in .../files`.**
+
+Phoenix 2.0.101321 removed the Linux icon files from its distro. Installer v0.3.3 looked for them and stopped; update to the latest installer, which supplies its own fallback icon.
 
 ## Archive
 
