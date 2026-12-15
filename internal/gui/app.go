@@ -4,7 +4,6 @@ package gui
 import (
 	"bytes"
 	"context"
-	_ "embed"
 	"fmt"
 	"image"
 	"image/color"
@@ -21,15 +20,13 @@ import (
 	"github.com/AllenDang/cimgui-go/imgui"
 	"github.com/AllenDang/giu"
 
+	"github.com/ArthurSimin/phoenix-installer/internal/assets"
 	"github.com/ArthurSimin/phoenix-installer/internal/compat"
 	"github.com/ArthurSimin/phoenix-installer/internal/model"
 	"github.com/ArthurSimin/phoenix-installer/internal/run"
 	"github.com/ArthurSimin/phoenix-installer/internal/source"
 	"github.com/ArthurSimin/phoenix-installer/internal/state"
 )
-
-//go:embed assets/icon.png
-var iconPNG []byte
 
 const warning = "If you're not a Discord employee you WILL need Sunbird to make it launch and work correctly."
 
@@ -136,7 +133,7 @@ func Run(opts Options) error {
 	window.SetSizeLimits(980, 890, 1600, 1200)
 	app.win = window
 
-	img, decodeErr := png.Decode(bytes.NewReader(iconPNG))
+	img, decodeErr := png.Decode(bytes.NewReader(assets.IconPNG))
 	if decodeErr == nil {
 		window.SetIcon(img)
 	}

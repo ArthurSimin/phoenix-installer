@@ -1,10 +1,13 @@
 package install
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ArthurSimin/phoenix-installer/internal/assets"
 )
 
 func TestAssembleAppDir(t *testing.T) {
@@ -39,6 +42,51 @@ func TestAssembleAppDir(t *testing.T) {
 	}
 	if !strings.Contains(string(body), "Exec=discord-phoenix") {
 		t.Fatal(string(body))
+	}
+}
+
+func TestAssembleAppDirFallsBackToEmbeddedIcon(t *testing.T) {
+	// Phoenix 2.0.101321+ ships no share/icons or .desktop files.
+	src := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(src, "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(src, "lib", "discord-phoenix", "modules"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "Discord"), []byte("#!/bin/sh\nexec \"$(dirname \"$0\")/bin/discord-phoenix\" \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "bin", "discord-phoenix"), []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	dir, err := AssembleAppDir(src, "2.0.101321", "x86_64", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	icon, err := os.ReadFile(filepath.Join(dir, "com.discord.libdiscord.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(icon, assets.IconPNG) {
+		t.Fatal("fallback icon was not used")
+	}
+	if link, err := os.Readlink(filepath.Join(dir, ".DirIcon")); err != nil || link != "com.discord.libdiscord.png" {
+		t.Fatalf(".DirIcon = %q, %v", link, err)
+	}
+	body, err := os.ReadFile(filepath.Join(dir, "com.discord.libdiscord.desktop"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(body), "Exec=discord-phoenix %u") {
+		t.Fatal(string(body))
+	}
+	if !strings.Contains(string(body), "X-AppImage-Version=2.0.101321") {
+		t.Fatal(string(body))
+	}
+	if _, err := os.Stat(filepath.Join(dir, "usr", "lib", "discord-phoenix", "modules")); err != nil {
+		t.Fatal(err)
 	}
 }
 

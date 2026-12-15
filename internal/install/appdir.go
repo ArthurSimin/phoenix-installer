@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/ArthurSimin/phoenix-installer/internal/assets"
 )
 
 // AssembleAppDir turns an unpacked `files/` tree into the AppDir layout
@@ -39,12 +41,15 @@ func AssembleAppDir(filesRoot, version, arch, dst string) (string, error) {
 		return "", err
 	}
 
-	icon, err := findIcon(filesRoot)
-	if err != nil {
-		return "", err
-	}
 	iconName := "com.discord.libdiscord.png"
-	if err := copyFile(icon, filepath.Join(dst, iconName), 0o644); err != nil {
+	iconDst := filepath.Join(dst, iconName)
+	if icon, err := findIcon(filesRoot); err == nil {
+		if err := copyFile(icon, iconDst, 0o644); err != nil {
+			return "", err
+		}
+	} else if err := os.WriteFile(iconDst, assets.IconPNG, 0o644); err != nil {
+		// Phoenix 2.0.101321+ dropped the packaged icon/desktop files.
+		// AppImage and desktop entries still need an icon.
 		return "", err
 	}
 	_ = os.Remove(filepath.Join(dst, ".DirIcon"))
