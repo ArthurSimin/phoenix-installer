@@ -89,33 +89,6 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
-  build-gui-macos:
-    needs: test
-    continue-on-error: true
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [amd64, arm64]
-    runs-on: macos-13
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-      - name: Build macOS GUI
-        run: |
-          set -eu
-          mkdir -p dist
-          CGO_ENABLED=1 GOOS=darwin GOARCH=${{ matrix.arch }} \
-            go build -trimpath -ldflags "-s -w" \
-            -o dist/phoenix-installer-gui-darwin-${{ matrix.arch }} ./cmd/gui
-      - uses: actions/upload-artifact@v4
-        with:
-          name: gui-darwin-${{ matrix.arch }}
-          path: dist/*
-          if-no-files-found: error
-
   build-gui-windows:
     needs: test
     continue-on-error: true
@@ -226,7 +199,7 @@ jobs:
             [ -e "$f" ] && files+=("$f")
           done
           if [ ${#files[@]} -gt 0 ]; then
-            gh release upload "$TAG" "${files[@]}" --clobber
+            gh release upload "$TAG" "${files[@]}" --clobber --repo "$GITHUB_REPOSITORY"
           else
             echo "no GUI assets built; CLI release unchanged"
           fi
